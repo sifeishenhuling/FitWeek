@@ -16,6 +16,7 @@ from src import diet, storage
 from src.models import AppState, CheckIn, PlanItem, Profile, WeekPlan
 
 MEALS = {"早餐": "breakfast", "午餐": "lunch", "晚餐": "dinner", "加餐": "snack"}
+MEAL_NAMES = {code: name for name, code in MEALS.items()}
 PREFERENCES = {"杂食": "omnivore", "蛋奶素": "vegetarian", "减少主食份量": "low_carb"}
 DEMO_DB = ROOT / "src" / "data" / "diet_demo.db"
 
@@ -44,6 +45,68 @@ def _table(parent, columns, height):
     tree.pack(side="left", fill="both", expand=True)
     bar.pack(side="right", fill="y")
     return tree
+
+
+class WeekMenu(tk.Toplevel):
+    """显示按日期和餐次组织的食堂搭配，选中的建议可载入实际用餐编辑区。"""
+
+    def __init__(self, parent, meals, selected_date, training_dates):
+        super().__init__(parent)
+        self.title("本周食堂搭配")
+        self.transient(parent.winfo_toplevel())
+        self.meals = meals
+        self.page = parent
+        self.training_dates = training_dates
+        panel = ttk.Frame(self, padding=10)
+        panel.pack(fill="both", expand=True)
+        ttk.Label(panel, text=f"{meals[0]['date']} 至 {meals[-1]['date']}　　{parent.preference.get()}").pack(anchor="w")
+        self.table = _table(panel, [("day", "日期", 92), ("training", "训练安排", 70),
+                                    ("meal", "餐次", 50), ("foods", "食材与示例份量", 430),
+                                    ("kcal", "千卡", 55), ("protein", "蛋白质（克）", 86)], 13)
+        for i, meal in enumerate(meals):
+            totals = diet.estimate_nutrition(meal["foods"], parent.foods)
+            parts = [f"{parent.by_id[f['food_id']]['name']} {f['grams']}克" for f in meal["foods"]]
+            day = meal["date"]
+            self.table.insert("", "end", iid=str(i), values=(
+                day, "训练日" if day in training_dates else "—", MEAL_NAMES[meal["meal_type"]],
+                "、".join(parts), f"{totals['calories']:.1f}", f"{totals['protein']:.1f}"))
+            if day == selected_date and meal["meal_type"] == "lunch":
+                self.table.selection_set(str(i))
+                self.table.see(str(i))
+        self.description = tk.StringVar(self)
+        ttk.Label(panel, textvariable=self.description, wraplength=730).pack(anchor="w", pady=(5, 0))
+        self.guidance = tk.StringVar(self)
+        ttk.Label(panel, textvariable=self.guidance, wraplength=730).pack(anchor="w", pady=5)
+        ttk.Button(panel, text="载入选中餐次", command=self.on_use).pack(anchor="e")
+        self.table.bind("<<TreeviewSelect>>", self.on_select)
+        self.table.bind("<Double-1>", self.on_use)
+        self.table.bind("<Return>", self.on_use)
+        self.on_select()
+        self.grab_set()
+
+    def on_select(self, event=None):
+        """按已排训练或实际打卡显示相应的膳食参考。"""
+        selected = self.table.selection()
+        if not selected:
+            return
+        meal = self.meals[int(selected[0])]
+        self.description.set(self.table.set(selected[0], "foods"))
+        if meal["date"] in self.training_dates:
+            self.guidance.set("训练日参考：运动后可在正常餐中搭配主食、鱼蛋奶或豆制品，并注意补水。"
+                              "（澳大利亚运动营养师协会）")
+        else:
+            self.guidance.set("日常搭配参考：主食可轮换全谷物，蔬果、豆制品和奶类可搭配着吃。"
+                              "（中国营养学会）")
+
+    def on_use(self, event=None):
+        """把所选建议载入草稿，点击主窗口的保存按钮后才登记为实际用餐。"""
+        selected = self.table.selection()
+        if selected:
+            meal = self.meals[int(selected[0])]
+            self.page.date.set(meal["date"])
+            self.page.meal_type.set(MEAL_NAMES[meal["meal_type"]])
+            self.page._use_suggestion(meal)
+            self.destroy()
 
 
 class DietPage(ttk.Frame):
@@ -84,6 +147,7 @@ class DietPage(ttk.Frame):
             ttk.Label(top, text=title).pack(side="left")
             control.pack(side="left", padx=(3, 12))
         ttk.Button(top, text="载入食堂搭配", command=self.on_recommend).pack(side="left")
+        ttk.Button(top, text="本周搭配", command=self.on_week).pack(side="left", padx=3)
         ttk.Button(top, text="新建空白记录", command=self.on_new).pack(side="left", padx=6)
         edit = ttk.LabelFrame(self, text="这一餐实际吃了什么", padding=8)
         edit.pack(fill="both", expand=True, pady=(10, 4))
@@ -132,10 +196,9 @@ class DietPage(ttk.Frame):
 
     def _refresh_history(self):
         self.history.delete(*self.history.get_children())
-        names = {v: k for k, v in MEALS.items()}
         for i, record in enumerate(self.state["diet_records"]):
             kcal = diet.estimate_nutrition(record["foods"], self.record_foods)["calories"]
-            self.history.insert("", "end", iid=str(i), values=(record["date"], names[record["meal_type"]],
+            self.history.insert("", "end", iid=str(i), values=(record["date"], MEAL_NAMES[record["meal_type"]],
                                                              f"{kcal:.1f}", record.get("note", "")))
 
     def on_new(self):
@@ -157,11 +220,28 @@ class DietPage(ttk.Frame):
         except ValueError as error:
             self.status.set(str(error))
             return
+        self._use_suggestion(chosen)
+
+    def _use_suggestion(self, chosen):
         self.editing = None
         self.draft = chosen["foods"]
         self.note.set(chosen["note"])
         self.status.set("已载入建议。请按实际用餐修改食物和可食部克数，然后保存。")
         self._refresh_draft()
+
+    def on_week(self):
+        """预览所选日期所在周的食堂搭配及已知训练日。"""
+        try:
+            meals = diet.recommend_week({"diet_preference": PREFERENCES[self.preference.get()]},
+                                        self.foods, self.date.get())
+        except ValueError as error:
+            self.status.set(str(error))
+            return
+        plan = self.state.get("plan") or {}
+        dates = {item["date"] for item in plan.get("items", [])
+                 if item.get("status") in ("planned", "done", "rescheduled") and item.get("duration_min", 0) > 0}
+        dates.update(c["date"] for c in self.state.get("checkins", []) if c.get("duration_min", 0) > 0)
+        return WeekMenu(self, meals, self.date.get(), dates)
 
     def on_select(self, event=None):
         """按当前偏好列出选中食材的同类替换项。"""

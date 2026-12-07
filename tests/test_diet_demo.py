@@ -76,6 +76,32 @@ class DietPageTest(unittest.TestCase):
         self.assertIn("保存失败", self.page.status.get())
         self.assertFalse(self.path.exists())
 
+    def test_week_selection_and_close_only_change_records_after_saving(self):
+        page = self.page
+        page.state["plan"]["items"].append({"date": "2026-12-08", "status": "pending", "duration_min": 10})
+        page.state["checkins"].append({"date": "2026-12-09", "duration_min": 15})
+        page.on_recommend()
+        original = page.draft.copy()
+        window = page.on_week()
+        self.assertEqual(len(window.table.get_children()), 21)
+        self.assertEqual(window.table.set("0", "training"), "训练日")
+        self.assertEqual(window.table.set("3", "training"), "—")
+        self.assertEqual(window.table.set("6", "training"), "训练日")
+        self.assertIn("运动后", window.guidance.get())
+        window.destroy()
+        self.assertEqual(page.draft, original)
+        page.preference.set("蛋奶素")
+        window = page.on_week()
+        window.table.selection_set("4")
+        window.on_select()
+        self.assertIn("全谷物", window.guidance.get())
+        window.on_use()
+        self.assertEqual((page.date.get(), page.meal_type.get()), ("2026-12-08", "午餐"))
+        self.assertEqual(page.state["diet_records"], [])
+        self.assertTrue(all("vegetarian" in page.by_id[item["food_id"]]["tags"] for item in page.draft))
+        page.on_save()
+        self.assertEqual(storage.load_state(self.path)["diet_records"][0]["foods"], page.draft)
+
     def test_old_record_with_two_portions_of_same_food(self):
         page = self.page
         page.state["diet_records"].append({

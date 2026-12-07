@@ -2,6 +2,7 @@
 import json
 from copy import deepcopy
 from datetime import date as calendar_date
+from datetime import timedelta
 from decimal import Decimal, DecimalException, ROUND_HALF_UP
 from pathlib import Path
 
@@ -137,6 +138,19 @@ def recommend_meals(profile: dict, foods: list[dict], date: str) -> list[dict]:
         if preference == "low_carb":
             note += "此搭配比普通版少三分之一主食。"
         meals.append({"meal_type": meal_type, "foods": items, "note": note})
+    return meals
+
+
+def recommend_week(profile: dict, foods: list[dict], date: str) -> list[dict]:
+    """返回 date 所在周从周一到周日的 21 份搭配草稿；日期或食物无效时抛 ValueError。"""
+    selected = _day(date)
+    monday = selected - timedelta(days=selected.weekday())
+    if (calendar_date.max - monday).days < 6:
+        raise ValueError("日期 date 所在的周超出可表示的范围")
+    meals = []
+    for offset in range(7):
+        day = (monday + timedelta(days=offset)).isoformat()
+        meals.extend(dict(meal, date=day) for meal in recommend_meals(profile, foods, day))
     return meals
 
 

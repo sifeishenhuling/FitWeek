@@ -34,7 +34,7 @@ class DietTest(unittest.TestCase):
                 for item in meal["foods"]:
                     self.assertIn("vegetarian", self.index[item["food_id"]]["tags"])
         candidates = diet.list_substitutes(profile, self.meals[1], "C002", self.foods)
-        self.assertEqual({f["id"] for f in candidates}, {"C004", "C005"})
+        self.assertEqual({f["id"] for f in candidates}, {"C004", "C005", "C014"})
 
     def test_lower_carb_preferences_change_servings_and_filter_replacements(self):
         profile = dict(self.profile, diet_preference="low_carb")
@@ -45,7 +45,7 @@ class DietTest(unittest.TestCase):
             self.assertLess(lower_total["carb"], normal_total["carb"])
             self.assertEqual(normal_meal["foods"][1:], lower_meal["foods"][1:])
         candidates = diet.list_substitutes(profile, lower[1], "C001", self.foods)
-        self.assertEqual([f["id"] for f in candidates], ["C010"])
+        self.assertEqual([f["id"] for f in candidates], ["C010", "C012", "C020"])
 
     def test_substitution_is_independent_and_keeps_same_grams(self):
         lunch = self.meals[1]
@@ -62,7 +62,7 @@ class DietTest(unittest.TestCase):
 
     def test_same_weight_options_keep_dry_and_cooked_staples_separate(self):
         lunch_options = diet.list_substitutes(self.profile, self.meals[1], "C001", self.foods)
-        self.assertEqual([food["id"] for food in lunch_options], ["C010"])
+        self.assertEqual([food["id"] for food in lunch_options], ["C010", "C012", "C020"])
         dry_staple = {"foods": [{"food_id": "C006", "grams": 45}]}
         self.assertEqual(diet.list_substitutes(self.profile, dry_staple, "C006", self.foods), [])
 
@@ -73,6 +73,31 @@ class DietTest(unittest.TestCase):
         parts = [{"food_id": "test", "grams": 50}, {"food_id": "test", "grams": 50}]
         self.assertEqual(diet.estimate_nutrition(parts, [food])["protein"], 0.1)
         self.assertEqual(diet.estimate_nutrition([], self.foods), dict.fromkeys(verified, 0.0))
+
+    def test_week_crosses_year_boundary_and_uses_same_daily_menus(self):
+        week = diet.recommend_week(self.profile, self.foods, "2027-01-01")
+        self.assertEqual(len(week), 21)
+        self.assertEqual((week[0]["date"], week[-1]["date"]), ("2026-12-28", "2027-01-03"))
+        for i in range(0, 21, 3):
+            day = week[i]["date"]
+            expected = diet.recommend_meals(self.profile, self.foods, day)
+            self.assertEqual(week[i:i+3], [dict(m, date=day) for m in expected])
+        with self.assertRaisesRegex(ValueError, "date"):
+            diet.recommend_week(self.profile, self.foods, "9999-12-31")
+
+    def test_week_offers_different_foods_and_honors_vegetarian_preference(self):
+        def weekly_ids(preference):
+            week = diet.recommend_week(dict(self.profile, diet_preference=preference), self.foods, self.day)
+            return {f["food_id"] for meal in week for f in meal["foods"]}
+        omnivore = weekly_ids("omnivore")
+        self.assertTrue({"C012", "C013", "C014", "C015", "C017", "C019"} <= omnivore)
+        vegetarian = weekly_ids("vegetarian")
+        self.assertTrue(all("vegetarian" in self.index[f]["tags"] for f in vegetarian))
+        self.assertNotIn("C013", vegetarian)
+
+    def test_new_soybean_entry_uses_edible_weight_and_usda_csv_precision(self):
+        amounts = diet.estimate_nutrition([{"food_id": "C014", "grams": 200}], self.foods)
+        self.assertEqual(amounts, {"calories": 282.0, "protein": 24.7, "carb": 22.1, "fat": 12.8})
 
     def test_actual_record_can_differ_from_suggested_meals(self):
         portions = [{"food_id": "C008", "grams": 85}, {"food_id": "C007", "grams": 120}]
