@@ -1,0 +1,10 @@
+[
+  {"id": "F001", "name": "食堂米饭", "category": "主食", "calories_per_100g": 116.0, "protein": 2.6, "carb": 25.9, "fat": 0.3, "tags": ["omnivore", "vegetarian", "canteen"]},
+  {"id": "F002", "name": "水煮鸡胸肉", "category": "蛋白", "calories_per_100g": 133.0, "protein": 24.0, "carb": 0.0, "fat": 4.0, "tags": ["omnivore", "high_protein"]},
+  {"id": "F003", "name": "清炒时蔬", "category": "蔬菜", "calories_per_100g": 45.0, "protein": 2.0, "carb": 6.0, "fat": 2.0, "tags": ["omnivore", "vegetarian", "canteen"]},
+  {"id": "F004", "name": "豆腐", "category": "蛋白", "calories_per_100g": 81.0, "protein": 8.0, "carb": 2.0, "fat": 4.0, "tags": ["vegetarian", "canteen"]},
+  {"id": "F005", "name": "鸡蛋", "category": "蛋白", "calories_per_100g": 144.0, "protein": 13.0, "carb": 1.0, "fat": 9.0, "tags": ["omnivore", "canteen"]},
+  {"id": "F006", "name": "燕麦片", "category": "主食", "calories_per_100g": 389.0, "protein": 17.0, "carb": 66.0, "fat": 7.0, "tags": ["omnivore", "vegetarian", "low_carb"]},
+  {"id": "F007", "name": "无糖酸奶", "category": "乳制品", "calories_per_100g": 72.0, "protein": 4.0, "carb": 6.0, "fat": 3.5, "tags": ["omnivore", "vegetarian"]},
+  {"id": "F008", "name": "香蕉", "category": "水果", "calories_per_100g": 89.0, "protein": 1.1, "carb": 23.0, "fat": 0.3, "tags": ["omnivore", "vegetarian"]}
+]

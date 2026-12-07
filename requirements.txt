@@ -1,0 +1,2 @@
+# FitWeek 仅使用 Python 标准库（3.10+）：tkinter、sqlite3、json、dataclasses、unittest
+# 无需安装第三方依赖。若本机 Python 缺少 tkinter，请安装带 tkinter 的 Python 发行版。

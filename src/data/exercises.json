@@ -1,0 +1,10 @@
+[
+  {"id": "E001", "name": "徒手深蹲", "body_part": "腿部", "equipment": "bodyweight", "difficulty": "beginner", "duration_min": 10, "description": "宿舍可做，练股四头肌与臀部"},
+  {"id": "E002", "name": "俯卧撑", "body_part": "胸部", "equipment": "bodyweight", "difficulty": "beginner", "duration_min": 8, "description": "可按能力做跪姿版本"},
+  {"id": "E003", "name": "平板支撑", "body_part": "核心", "equipment": "bodyweight", "difficulty": "beginner", "duration_min": 5, "description": "注意收紧核心，不要塌腰"},
+  {"id": "E004", "name": "哑铃划船", "body_part": "背部", "equipment": "dumbbell", "difficulty": "intermediate", "duration_min": 12, "description": "需要哑铃，练背阔肌"},
+  {"id": "E005", "name": "哑铃推举", "body_part": "肩部", "equipment": "dumbbell", "difficulty": "intermediate", "duration_min": 10, "description": "需要哑铃，注意肩部稳定"},
+  {"id": "E006", "name": "坐姿器械划船", "body_part": "背部", "equipment": "gym", "difficulty": "intermediate", "duration_min": 15, "description": "健身房器械动作"},
+  {"id": "E007", "name": "跑步机慢跑", "body_part": "有氧", "equipment": "gym", "difficulty": "beginner", "duration_min": 20, "description": "健身房有氧，可按心率调整"},
+  {"id": "E008", "name": "开合跳", "body_part": "有氧", "equipment": "bodyweight", "difficulty": "beginner", "duration_min": 6, "description": "宿舍可做，热身或短时有氧"}
+]
