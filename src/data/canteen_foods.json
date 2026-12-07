@@ -1,0 +1,13 @@
+[
+  {"id": "C001", "name": "白米饭（长粒米，熟重）", "category": "主食", "calories_per_100g": 130.0, "protein": 2.69, "carb": 28.17, "fat": 0.28, "tags": ["omnivore", "canteen", "vegetarian", "cooked"]},
+  {"id": "C002", "name": "炖鸡胸肉（去皮去骨，熟重）", "category": "蛋白", "calories_per_100g": 151.0, "protein": 28.98, "carb": 0.0, "fat": 3.03, "tags": ["omnivore", "canteen", "cooked"]},
+  {"id": "C003", "name": "水煮西兰花（沥干）", "category": "蔬菜", "calories_per_100g": 35.0, "protein": 2.38, "carb": 7.18, "fat": 0.41, "tags": ["omnivore", "canteen", "vegetarian", "cooked"]},
+  {"id": "C004", "name": "普通豆腐（石膏点制，烹调前）", "category": "蛋白", "calories_per_100g": 76.0, "protein": 8.08, "carb": 1.87, "fat": 4.78, "tags": ["omnivore", "canteen", "vegetarian"]},
+  {"id": "C005", "name": "水煮鸡蛋（去壳）", "category": "蛋白", "calories_per_100g": 155.0, "protein": 12.58, "carb": 1.12, "fat": 10.61, "tags": ["omnivore", "canteen", "vegetarian", "cooked", "breakfast"]},
+  {"id": "C006", "name": "原味燕麦片（干重）", "category": "主食", "calories_per_100g": 379.0, "protein": 13.15, "carb": 67.7, "fat": 6.52, "tags": ["omnivore", "canteen", "vegetarian", "dry", "breakfast"]},
+  {"id": "C007", "name": "全脂原味酸奶", "category": "乳制品", "calories_per_100g": 61.0, "protein": 3.47, "carb": 4.66, "fat": 3.25, "tags": ["omnivore", "canteen", "vegetarian", "breakfast"]},
+  {"id": "C008", "name": "香蕉（去皮）", "category": "水果", "calories_per_100g": 89.0, "protein": 1.09, "carb": 22.84, "fat": 0.33, "tags": ["omnivore", "canteen", "vegetarian", "breakfast"]},
+  {"id": "C009", "name": "水煮小白菜（沥干）", "category": "蔬菜", "calories_per_100g": 12.0, "protein": 1.56, "carb": 1.78, "fat": 0.16, "tags": ["omnivore", "canteen", "vegetarian", "cooked"]},
+  {"id": "C010", "name": "水煮红薯（去皮，熟重）", "category": "主食", "calories_per_100g": 76.0, "protein": 1.37, "carb": 17.72, "fat": 0.14, "tags": ["omnivore", "canteen", "vegetarian", "cooked", "breakfast"]},
+  {"id": "C011", "name": "大豆油", "category": "油脂", "calories_per_100g": 884.0, "protein": 0.0, "carb": 0.0, "fat": 100.0, "tags": ["omnivore", "canteen", "vegetarian"]}
+]
