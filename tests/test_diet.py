@@ -34,7 +34,7 @@ class DietTest(unittest.TestCase):
                 for item in meal["foods"]:
                     self.assertIn("vegetarian", self.index[item["food_id"]]["tags"])
         candidates = diet.list_substitutes(profile, self.meals[1], "C002", self.foods)
-        self.assertEqual({f["id"] for f in candidates}, {"C004", "C005", "C014", "C037"})
+        self.assertEqual({f["id"] for f in candidates}, {"C004", "C005", "C014", "C037", "C055"})
 
     def test_lower_carb_preferences_change_servings_and_filter_replacements(self):
         profile = dict(self.profile, diet_preference="low_carb")
