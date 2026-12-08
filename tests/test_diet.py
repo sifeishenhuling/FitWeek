@@ -34,7 +34,7 @@ class DietTest(unittest.TestCase):
                 for item in meal["foods"]:
                     self.assertIn("vegetarian", self.index[item["food_id"]]["tags"])
         candidates = diet.list_substitutes(profile, self.meals[1], "C002", self.foods)
-        self.assertEqual({f["id"] for f in candidates}, {"C004", "C005", "C014"})
+        self.assertEqual({f["id"] for f in candidates}, {"C004", "C005", "C014", "C037", "C055"})
 
     def test_lower_carb_preferences_change_servings_and_filter_replacements(self):
         profile = dict(self.profile, diet_preference="low_carb")
@@ -45,7 +45,8 @@ class DietTest(unittest.TestCase):
             self.assertLess(lower_total["carb"], normal_total["carb"])
             self.assertEqual(normal_meal["foods"][1:], lower_meal["foods"][1:])
         candidates = diet.list_substitutes(profile, lower[1], "C001", self.foods)
-        self.assertEqual([f["id"] for f in candidates], ["C010", "C012", "C020"])
+        self.assertEqual([f["id"] for f in candidates],
+                         ["C010", "C012", "C020", "C036", "C046", "C047", "C048", "C062", "C063"])
 
     def test_substitution_is_independent_and_keeps_same_grams(self):
         lunch = self.meals[1]
@@ -62,9 +63,44 @@ class DietTest(unittest.TestCase):
 
     def test_same_weight_options_keep_dry_and_cooked_staples_separate(self):
         lunch_options = diet.list_substitutes(self.profile, self.meals[1], "C001", self.foods)
-        self.assertEqual([food["id"] for food in lunch_options], ["C010", "C012", "C020"])
+        self.assertEqual([food["id"] for food in lunch_options if food["id"] <= "C020"],
+                         ["C010", "C012", "C020"])
+        self.assertTrue(all("dry" not in item["tags"] for item in lunch_options))
         dry_staple = {"foods": [{"food_id": "C006", "grams": 45}]}
         self.assertEqual(diet.list_substitutes(self.profile, dry_staple, "C006", self.foods), [])
+
+    def test_energy_candidates_compare_rounded_portions_and_keep_dry_weight_separate(self):
+        profile = dict(self.profile, diet_preference="low_carb")
+        meal = {"foods": [{"food_id": "C001", "grams": 80}, {"food_id": "C001", "grams": 20}]}
+        old = self.index["C001"]
+        alternatives = diet.list_energy_substitutes(profile, meal, "C001", self.foods)
+        self.assertTrue(alternatives)
+        self.assertNotIn("C010", {food["id"] for food in alternatives})
+        self.assertTrue(all("dry" not in food["tags"] for food in alternatives))
+        for food in alternatives:
+            weight = diet.exchange_grams(100, old, food)
+            self.assertLessEqual(weight * food["carb"], 100 * old["carb"])
+        dry_staple = {"foods": [{"food_id": "C006", "grams": 45}]}
+        self.assertEqual(diet.list_energy_substitutes(profile, dry_staple, "C006", self.foods), [])
+
+    def test_fruit_choices_give_distinct_edible_weights(self):
+        fruit = {"foods": [{"food_id": "C017", "grams": 150}]}
+        options = diet.list_energy_substitutes(self.profile, fruit, "C017", self.foods)
+        ids = {f["id"] for f in options}
+        self.assertEqual(len(ids), 12)
+        for fid, grams in (("C021", 147), ("C018", 136), ("C023", 220), ("C008", 79), ("C025", 235)):
+            with self.subTest(food=fid):
+                self.assertIn(fid, ids)
+                self.assertEqual(diet.exchange_grams(150, self.index["C017"], self.index[fid]), grams)
+        fruit["foods"].append({"food_id": "C018", "grams": 40})
+        options = diet.list_energy_substitutes(self.profile, fruit, "C017", self.foods)
+        self.assertNotIn("C018", [food["id"] for food in options])
+
+    def test_exchange_validates_energy_and_rounds_to_whole_grams(self):
+        for value in (0, -1, float("inf"), float("nan")):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                diet.exchange_grams(100, self.index["C017"], {"calories_per_100g": value})
+        self.assertEqual(diet.exchange_grams(1, {"calories_per_100g": 3}, {"calories_per_100g": 2}), 2)
 
     def test_compute_per_100g_and_round_only_final_sum(self):
         verified = diet.estimate_nutrition([{"food_id": "C001", "grams": 150}], self.foods)

@@ -22,7 +22,7 @@ class SchedulerTest(unittest.TestCase):
         self.by_id = {exercise["id"]: exercise for exercise in self.exercises}
 
     def test_filter_combines_equipment_experience_and_duration(self):
-        profile = dict(self.profile, equipment=["dumbbell"])
+        profile = dict(self.profile, equipment=["bodyweight", "dumbbell"])
         beginner = scheduler.filter_exercises(self.exercises, profile, 12)
         self.assertTrue(beginner)
         self.assertTrue(all(exercise["equipment"] == "bodyweight" for exercise in beginner))
@@ -38,6 +38,21 @@ class SchedulerTest(unittest.TestCase):
         matching = scheduler.filter_exercises(self.exercises, profile, 20)
         self.assertTrue(matching)
         self.assertTrue(all(exercise["equipment"] == "bodyweight" for exercise in matching))
+
+    def test_filter_respects_explicit_equipment_without_bodyweight(self):
+        profile = dict(self.profile, equipment=["dumbbell"], experience="intermediate")
+        matching = scheduler.filter_exercises(self.exercises, profile, 20)
+        self.assertEqual({exercise["equipment"] for exercise in matching}, {"dumbbell"})
+
+    def test_reschedule_accepts_unassigned_items_saved_by_the_demo_scheduler(self):
+        original = PlanItem("offline-item", WEDNESDAY, "", "训练待安排", 0)
+        plan = WeekPlan(MONDAY, [original]).to_dict()
+        constraint = {"date": WEDNESDAY, "available_minutes": 8, "equipment": ["none"]}
+        revised, reasons = scheduler.reschedule_remaining(plan, self.profile, constraint, [self.by_id["E008"]])
+        self.assertEqual(reasons, [])
+        updated = revised["items"][0]
+        self.assertEqual((updated["id"], updated["exercise_id"], updated["status"]),
+                         ("offline-item", "E008", "rescheduled"))
 
     def test_filter_uses_training_goal_to_rank_eligible_exercises(self):
         exercises = [self.by_id["E002"], self.by_id["E008"]]

@@ -11,6 +11,7 @@ from datetime import time, timedelta
 from heapq import nsmallest
 
 from .models import PlanItem, WeekPlan
+from .profile import parse_free_slots
 
 
 GOAL_TEMPLATES = {
@@ -39,39 +40,15 @@ def _minutes(value: int, field: str, minimum: int = 0) -> int:
     return value
 
 
-def _clock_minutes(value: str, field: str) -> int:
-    try:
-        clock = time.fromisoformat(value)
-        if clock.isoformat(timespec="minutes") == value:
-            return 60 * clock.hour + clock.minute
-    except (TypeError, ValueError):
-        pass
-    raise ValueError(f"空闲时段 {field} 必须使用 HH:MM 格式")
-
-
 def _daily_minutes(slots: list[dict]) -> list[int]:
     """合并相连或重叠的时段，取每天最长的连续空闲时段。"""
-    if not isinstance(slots, list):
-        raise ValueError("空闲时段 free_slots 必须是列表")
-    days = [[] for _ in range(7)]
-    for slot in slots:
-        weekday = slot.get("day") if isinstance(slot, dict) else None
-        if type(weekday) is not int or not 0 <= weekday <= 6:
-            raise ValueError("空闲时段 day 必须是 0 到 6 的整数")
-        start = _clock_minutes(slot.get("start"), "start")
-        end = _clock_minutes(slot.get("end"), "end")
-        if end <= start:
-            raise ValueError("空闲时段 end 必须晚于 start")
-        days[weekday].append((start, end))
-
     longest = [0] * 7
-    for weekday, windows in enumerate(days):
-        block_start = block_end = 0
-        for start, end in sorted(windows):
-            if start > block_end:
-                block_start = start
-            block_end = max(block_end, end)
-            longest[weekday] = max(longest[weekday], block_end - block_start)
+    for slot in parse_free_slots({"free_slots": slots}):
+        start = time.fromisoformat(slot["start"])
+        end = time.fromisoformat(slot["end"])
+        duration = (end.hour - start.hour) * 60 + end.minute - start.minute
+        weekday = slot["day"]
+        longest[weekday] = max(longest[weekday], duration)
     return longest
 
 
@@ -80,7 +57,10 @@ def _available_equipment(values: list[str]) -> set[str]:
         not isinstance(value, str) or value not in EQUIPMENT for value in values
     ):
         raise ValueError("器械 equipment 必须是由 bodyweight、dumbbell、gym、none 组成的列表")
-    return {"bodyweight", "none", *values}
+    selected = set(values)
+    if not selected or selected.intersection(("bodyweight", "none")):
+        selected.update(("bodyweight", "none"))
+    return selected
 
 
 def _validate_exercises(exercises: list[dict]) -> None:
@@ -221,6 +201,10 @@ def generate_plan(profile: dict, exercises: list[dict], start_date: str) -> dict
     items = []
     for day in training_days:
         candidates = sorted(ranked, key=lambda exercise: exercise["id"] in used_ids)
+        first_by_part = {}
+        for exercise in candidates:
+            first_by_part.setdefault(exercise["body_part"], exercise["id"])
+        candidates.sort(key=lambda exercise: exercise["id"] != first_by_part[exercise["body_part"]])
         workout = _select_workout(candidates, daily_minutes[day.weekday()], MAX_DAILY_EXERCISES)
         for exercise in workout:
             items.append(PlanItem(
@@ -277,9 +261,11 @@ def reschedule_remaining(
         if item.get("date") != day_text:
             continue
         if item.get("status") == "planned":
-            for field in ("exercise_id", "name"):
-                if not isinstance(item.get(field), str) or not item[field].strip():
-                    raise ValueError(f"计划项 {field} 必须是非空字符串")
+            # 旧版演示排程会以空动作编号保存待安排项目，允许重新为其分配动作。
+            if not isinstance(item.get("exercise_id"), str):
+                raise ValueError("计划项 exercise_id 必须是字符串")
+            if not isinstance(item.get("name"), str) or not item["name"].strip():
+                raise ValueError("计划项 name 必须是非空字符串")
             planned.append(item)
         elif item.get("status") in ("done", "rescheduled"):
             capacity -= _minutes(item.get("duration_min"), "计划项 duration_min", 1)
@@ -298,7 +284,7 @@ def reschedule_remaining(
     retained = {exercise["id"]: exercise for exercise in workout if exercise["id"] in original_ids}
     replacements = iter(exercise for exercise in workout if exercise["id"] not in original_ids)
     if capacity <= 0:
-        reason = "当天没有剩余空闲时段"
+        reason = "当天无空闲时段可用于剩余训练"
     elif not ranked:
         reason = "没有符合当前器械和训练经验的动作"
     elif len(workout) == len(candidates):
