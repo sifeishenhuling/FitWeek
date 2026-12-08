@@ -154,38 +154,71 @@ def recommend_week(profile: dict, foods: list[dict], date: str) -> list[dict]:
     return meals
 
 
-def _meal_ids(meal, old_id, index):
+def _meal_portions(meal, old_id, index):
     if not isinstance(meal, dict):
         raise ValueError("搭配 meal 必须是字典")
-    ids = {item["food_id"] for item in _portions(meal.get("foods"), index)}
-    if not isinstance(old_id, str) or old_id not in ids:
+    portions = {}
+    for item in _portions(meal.get("foods"), index):
+        fid = item["food_id"]
+        portions[fid] = portions.get(fid, 0) + item["grams"]
+    if not isinstance(old_id, str) or old_id not in portions:
         raise ValueError(f"搭配中没有要替换的 old_id：{old_id}")
-    return ids
+    return portions
+
+
+def exchange_grams(grams: int, old_food: dict, new_food: dict) -> int:
+    """用两种食物的每百克能量换算可食重量，四舍五入到整克，最低 1 克。"""
+    if type(grams) is not int or grams <= 0:
+        raise ValueError("原食物份量 grams 必须是正整数")
+    densities = []
+    for food in (old_food, new_food):
+        value = food.get("calories_per_100g") if isinstance(food, dict) else None
+        if type(value) not in (int, float) or not 0 < value < float("inf"):
+            raise ValueError("等能量换算要求两种食物的每百克能量为正数")
+        densities.append(Decimal(str(value)))
+    equivalent = Decimal(grams) * densities[0] / densities[1]
+    return max(1, int(equivalent.to_integral_value(rounding=ROUND_HALF_UP)))
 
 
 def list_substitutes(profile: dict, meal: dict, old_id: str, foods: list[dict]) -> list[dict]:
-    """列出同类且符合偏好的未选食物。主食区分干重，少碳水选项等重替换后碳水不增加。字段无效抛 ValueError。"""
+    """列出同类且符合偏好的未选食物。减少主食份量偏好按换算后实际份量比较总碳水。"""
     index = _food_index(foods)
-    existing = _meal_ids(meal, old_id, index)
+    portions = _meal_portions(meal, old_id, index)
     preference = _preference(profile)
     old = index[old_id]
-    return [deepcopy(food) for food in sorted(foods, key=lambda item: item["id"])
-            if food["category"] == old["category"] and food["id"] not in existing
-            and (old["category"] != "主食" or ("dry" in food["tags"]) == ("dry" in old["tags"]))
-            and _matches_preference(food, preference)
-            and (preference != "low_carb" or food["carb"] <= old["carb"])]
+    if not old["calories_per_100g"]:
+        return []
+    grams = portions[old_id]
+    old_carbs = grams * Decimal(str(old["carb"]))
+    options = []
+    for food in sorted(foods, key=lambda item: item["id"]):
+        if (food["category"] != old["category"] or food["id"] in portions
+                or not food["calories_per_100g"] or not _matches_preference(food, preference)):
+            continue
+        if preference == "low_carb":
+            weight = exchange_grams(grams, old, food)
+            if weight * Decimal(str(food["carb"])) > old_carbs:
+                continue
+        options.append(deepcopy(food))
+    return options
 
 
 def substitute_food(meal: dict, old_id: str, new_id: str, foods: list[dict]) -> dict:
-    """以相同克数替换 meal 中的 old_id，返回独立副本。食材或份量无效时抛 ValueError。"""
+    """以近似相同能量替换同类食材，返回独立副本，重复份量先合计再取整。"""
     index = _food_index(foods)
-    _meal_ids(meal, old_id, index)
+    portions = _meal_portions(meal, old_id, index)
     if not isinstance(new_id, str) or new_id not in index:
         raise ValueError(f"食物库中没有替换食材 new_id：{new_id}")
     updated = deepcopy(meal)
-    for item in updated["foods"]:
-        if item["food_id"] == old_id:
-            item["food_id"] = new_id
+    if new_id == old_id:
+        return updated
+    if index[old_id]["category"] != index[new_id]["category"]:
+        raise ValueError("替换食材必须属于同一食物类别")
+    grams = exchange_grams(portions[old_id], index[old_id], index[new_id])
+    first = next(item for item in updated["foods"] if item["food_id"] == old_id)
+    updated["foods"] = [item for item in updated["foods"]
+                        if item is first or item["food_id"] not in (old_id, new_id)]
+    first.update(food_id=new_id, grams=grams + portions.get(new_id, 0))
     return updated
 
 
