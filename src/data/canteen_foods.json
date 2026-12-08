@@ -1,0 +1,22 @@
+[
+  {"id": "C001", "name": "白米饭（长粒米，熟重）", "category": "主食", "calories_per_100g": 130.0, "protein": 2.69, "carb": 28.17, "fat": 0.28, "tags": ["omnivore", "canteen", "vegetarian", "cooked"]},
+  {"id": "C002", "name": "炖鸡胸肉（去皮去骨，熟重）", "category": "蛋白", "calories_per_100g": 151.0, "protein": 28.98, "carb": 0.0, "fat": 3.03, "tags": ["omnivore", "canteen", "cooked"]},
+  {"id": "C003", "name": "水煮西兰花（沥干）", "category": "蔬菜", "calories_per_100g": 35.0, "protein": 2.38, "carb": 7.18, "fat": 0.41, "tags": ["omnivore", "canteen", "vegetarian", "cooked"]},
+  {"id": "C004", "name": "普通豆腐（石膏点制，烹调前）", "category": "蛋白", "calories_per_100g": 76.0, "protein": 8.08, "carb": 1.87, "fat": 4.78, "tags": ["omnivore", "canteen", "vegetarian"]},
+  {"id": "C005", "name": "水煮鸡蛋（去壳）", "category": "蛋白", "calories_per_100g": 155.0, "protein": 12.58, "carb": 1.12, "fat": 10.61, "tags": ["omnivore", "canteen", "vegetarian", "cooked", "breakfast"]},
+  {"id": "C006", "name": "原味燕麦片（干重）", "category": "主食", "calories_per_100g": 379.0, "protein": 13.15, "carb": 67.7, "fat": 6.52, "tags": ["omnivore", "canteen", "vegetarian", "dry", "breakfast"]},
+  {"id": "C007", "name": "全脂原味酸奶", "category": "乳制品", "calories_per_100g": 61.0, "protein": 3.47, "carb": 4.66, "fat": 3.25, "tags": ["omnivore", "canteen", "vegetarian", "breakfast"]},
+  {"id": "C008", "name": "香蕉（去皮）", "category": "水果", "calories_per_100g": 89.0, "protein": 1.09, "carb": 22.84, "fat": 0.33, "tags": ["omnivore", "canteen", "vegetarian", "breakfast"]},
+  {"id": "C009", "name": "水煮小白菜（沥干）", "category": "蔬菜", "calories_per_100g": 12.0, "protein": 1.56, "carb": 1.78, "fat": 0.16, "tags": ["omnivore", "canteen", "vegetarian", "cooked"]},
+  {"id": "C010", "name": "水煮红薯（去皮，熟重）", "category": "主食", "calories_per_100g": 76.0, "protein": 1.37, "carb": 17.72, "fat": 0.14, "tags": ["omnivore", "canteen", "vegetarian", "cooked", "breakfast"]},
+  {"id": "C011", "name": "大豆油", "category": "油脂", "calories_per_100g": 884.0, "protein": 0.0, "carb": 0.0, "fat": 100.0, "tags": ["omnivore", "canteen", "vegetarian"]},
+  {"id": "C012", "name": "糙米饭（长粒米，熟重）", "category": "主食", "calories_per_100g": 123.0, "protein": 2.74, "carb": 25.58, "fat": 0.97, "tags": ["omnivore", "canteen", "vegetarian", "cooked"]},
+  {"id": "C013", "name": "烤罗非鱼（熟鱼肉）", "category": "蛋白", "calories_per_100g": 128.0, "protein": 26.15, "carb": 0.0, "fat": 2.65, "tags": ["omnivore", "canteen", "cooked"]},
+  {"id": "C014", "name": "水煮毛豆仁（沥干）", "category": "蛋白", "calories_per_100g": 141.0, "protein": 12.35, "carb": 11.05, "fat": 6.4, "tags": ["omnivore", "canteen", "vegetarian", "cooked"]},
+  {"id": "C015", "name": "水煮菠菜（沥干）", "category": "蔬菜", "calories_per_100g": 23.0, "protein": 2.97, "carb": 3.75, "fat": 0.26, "tags": ["omnivore", "canteen", "vegetarian", "cooked"]},
+  {"id": "C016", "name": "水煮胡萝卜（沥干）", "category": "蔬菜", "calories_per_100g": 35.0, "protein": 0.76, "carb": 8.22, "fat": 0.18, "tags": ["omnivore", "canteen", "vegetarian", "cooked"]},
+  {"id": "C017", "name": "鲜橙（去皮）", "category": "水果", "calories_per_100g": 47.0, "protein": 0.94, "carb": 11.75, "fat": 0.12, "tags": ["omnivore", "canteen", "vegetarian", "breakfast"]},
+  {"id": "C018", "name": "鲜苹果（带皮去核）", "category": "水果", "calories_per_100g": 52.0, "protein": 0.26, "carb": 13.81, "fat": 0.17, "tags": ["omnivore", "canteen", "vegetarian", "breakfast"]},
+  {"id": "C019", "name": "低脂牛奶（1%乳脂，强化维生素A和D）", "category": "乳制品", "calories_per_100g": 42.0, "protein": 3.37, "carb": 4.99, "fat": 0.97, "tags": ["omnivore", "canteen", "vegetarian", "breakfast"]},
+  {"id": "C020", "name": "水煮甜玉米粒（沥干）", "category": "主食", "calories_per_100g": 96.0, "protein": 3.41, "carb": 20.98, "fat": 1.5, "tags": ["omnivore", "canteen", "vegetarian", "cooked", "breakfast"]}
+]
