@@ -20,7 +20,7 @@ class CalendarPage(ttk.Frame):
     """可选择日期并查看当日动作与打卡记录的周历页面。"""
 
     def __init__(self, parent):
-        super().__init__(parent, style="Surface.TFrame", padding=12)
+        super().__init__(parent, style="Surface.TFrame", padding=22)
         self._days = ()
         self._items_by_day = {}
         self._checkins_by_day = {}
@@ -30,10 +30,16 @@ class CalendarPage(ttk.Frame):
         self._day_choice = tk.StringVar(self)
         self._on_adjust = self._on_replace = self._on_checkin = self._on_meal = None
         self.columnconfigure(0, weight=1)
-        self.rowconfigure(2, weight=1)
+        self.rowconfigure(4, weight=1)
 
-        self._week = ttk.LabelFrame(self, text="七天训练表", padding=(8, 6))
-        self._week.grid(row=0, column=0, sticky="ew", pady=(0, 9))
+        intro = ttk.Frame(self)
+        intro.grid(row=0, column=0, sticky="ew", pady=(0, 16))
+        ttk.Label(intro, text="训练周历", style="PageTitle.TLabel").pack(side="left")
+        ttk.Label(intro, text="选择一天，查看动作、调整安排或完成打卡。",
+                  style="Muted.TLabel").pack(side="left", padx=(20, 0))
+
+        self._week = ttk.LabelFrame(self, text="七天训练表", padding=(10, 10))
+        self._week.grid(row=1, column=0, sticky="ew", pady=(0, 18))
         self._week.columnconfigure(0, weight=1)
         self._empty = ttk.Label(self._week, padding=(2, 6))
         self._empty.grid(row=0, column=0, sticky="ew")
@@ -44,28 +50,30 @@ class CalendarPage(ttk.Frame):
         for index in range(7):
             self._cards.columnconfigure(index, weight=1, uniform="day")
             button = ttk.Radiobutton(
-                self._cards, variable=self._day_choice, command=self._select_day,
+                self._cards, variable=self._day_choice, command=self._select_day, style="Day.TRadiobutton",
             )
-            button.grid(row=0, column=index, sticky="ew", padx=(0, 4))
+            button.grid(row=0, column=index, sticky="ew", padx=(0 if index == 0 else 4, 0))
             self._buttons.append(button)
 
         heading = ttk.Frame(self, style="Surface.TFrame")
-        heading.grid(row=1, column=0, sticky="ew", pady=(0, 6))
+        heading.grid(row=2, column=0, sticky="ew", pady=(0, 10))
         self._day_label = ttk.Label(heading, style="Section.TLabel")
         self._day_label.pack(side="left")
-        self._meal = ttk.Button(heading, text="查看当日配餐", command=self._show_meal)
+        actions = ttk.Frame(self)
+        actions.grid(row=3, column=0, sticky="ew", pady=(0, 10))
+        self._replace = ttk.Button(actions, text="替换选中动作", command=self._replace_item)
+        self._replace.pack(side="left")
+        self._adjust = ttk.Button(actions, text="调整时间与器械", command=self._adjust_day)
+        self._adjust.pack(side="left", padx=(8, 0))
+        self._meal = ttk.Button(actions, text="查看当日配餐", command=self._show_meal)
         self._meal.pack(side="right")
-        self._adjust = ttk.Button(heading, text="改时间 / 器械", command=self._adjust_day)
-        self._adjust.pack(side="right", padx=(0, 6))
         self._checkin = ttk.Button(
-            heading, text="训练打卡", style="Accent.TButton", command=self._checkin_day,
+            actions, text="完成训练并打卡", style="Accent.TButton", command=self._checkin_day,
         )
-        self._checkin.pack(side="right", padx=(0, 6))
-        self._replace = ttk.Button(heading, text="换动作", command=self._replace_item)
-        self._replace.pack(side="right", padx=(0, 6))
+        self._checkin.pack(side="right", padx=(0, 8))
 
         table_frame = ttk.Frame(self, style="Surface.TFrame")
-        table_frame.grid(row=2, column=0, sticky="nsew")
+        table_frame.grid(row=4, column=0, sticky="nsew")
         table_frame.rowconfigure(0, weight=1)
         table_frame.columnconfigure(0, weight=1)
         self._table = ttk.Treeview(
@@ -79,18 +87,19 @@ class CalendarPage(ttk.Frame):
         self._table.column("minutes", width=102, anchor="center", stretch=False)
         self._table.column("status", width=96, anchor="center", stretch=False)
         self._table.grid(row=0, column=0, sticky="nsew")
-        scrollbar = ttk.Scrollbar(table_frame, orient="vertical", command=self._table.yview)
-        scrollbar.grid(row=0, column=1, sticky="ns")
-        self._table.configure(yscrollcommand=scrollbar.set)
+        self._table_scrollbar = ttk.Scrollbar(table_frame, orient="vertical", command=self._table.yview)
+        self._table_scrollbar.grid(row=0, column=1, sticky="ns")
+        self._table.configure(yscrollcommand=self._table_scrollbar.set)
         self._table.bind("<<TreeviewSelect>>", self._show_selected_item)
+        self._empty_day = ttk.Label(table_frame, style="Muted.TLabel", anchor="center", justify="center", padding=24)
 
         self._details = ttk.Frame(self, style="Surface.TFrame")
-        self._details.grid(row=3, column=0, sticky="ew", pady=(6, 0))
+        self._details.grid(row=5, column=0, sticky="ew", pady=(12, 0))
         self._details.columnconfigure(0, weight=1)
         style = ttk.Style(self)
         self._notes = tk.Text(
-            self._details, height=2, width=1, padx=4, pady=2, wrap="word",
-            font="TkDefaultFont", relief="sunken", borderwidth=1, state="disabled",
+            self._details, height=3, width=1, padx=10, pady=8, wrap="word",
+            font="TkDefaultFont", relief="flat", borderwidth=0, state="disabled",
         )
         for option, value in (("foreground", style.lookup("Treeview", "foreground")),
                               ("background", style.lookup("Treeview", "fieldbackground"))):
@@ -217,8 +226,17 @@ class CalendarPage(ttk.Frame):
             if selected and (item["id"], item["date"]) == (selected["id"], selected["date"]):
                 row_to_select = str(index)
         if self._day_items:
+            self._empty_day.grid_remove()
+            self._table.grid()
+            self._table_scrollbar.grid()
             self._table.selection_set(row_to_select)
             self._table.focus(row_to_select)
+        else:
+            self._table.grid_remove()
+            self._table_scrollbar.grid_remove()
+            self._empty_day.configure(text=("这是休息日，暂无训练动作。\n可以查看当天配餐或选择其他日期。"
+                                            if day else "先在个人档案中生成七天计划。"))
+            self._empty_day.grid(row=0, column=0, sticky="nsew")
         self._show_selected_item()
 
     def _selected_item(self):

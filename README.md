@@ -62,12 +62,17 @@ git push -u origin feature/ui
 
 ## 五、快速启动
 
+**Windows x64 运行版**：解压运行包，双击 `FitWeek.exe`。程序包含运行环境和样例，可离线使用。个人数据与样例数据分别保存到当前用户的 `%LOCALAPPDATA%\FitWeek`。
+
+**源码运行**：使用带 Tkinter 的 Python 3.10 或以上版本。在源码目录双击 `启动 FitWeek.cmd`，或运行以下命令。
+
 ```bash
-python -m pip install -r requirements.txt   # 目前仅标准库，通常无需安装
-python main.py                               # 启动桌面窗口（需本机带 tkinter 的 Python）
+python main.py
 ```
 
-个人档案填好后点击 **生成七天计划**。勾选 **健身房器械** 后可安排坐姿划船、高位下拉等器械动作。到训练周历选中未完成的动作，点击 **换动作**，会列出当天器械、训练经验和剩余时长允许的候选。
+**从源码重新打包**：在 Windows x64 上使用带 Tkinter 的 Python 安装 PyInstaller，再执行 `python -m PyInstaller --noconfirm FitWeek.spec`。单文件程序生成在 `dist/FitWeek.exe`。
+
+个人档案填好后点击 **生成七天计划**。勾选 **健身房器械** 后可安排坐姿划船、高位下拉等器械动作。到训练周历选中未完成的动作，点击 **替换选中动作**，会列出当天器械、训练经验和剩余时长允许的候选。
 
 在 **训练周历** 选择日期后，点 **查看当日配餐**，进入同一天的 **饮食配餐**。配餐页沿用档案里保存的饮食偏好，支持一键配餐、设置每餐目标、换食材、调整克数和查看历史记录。可在配餐页点 **查看训练** 返回同一天的周历。个人档案、周历、打卡和用餐记录共用 `src/data/fitweek.db`。
 

@@ -6,7 +6,7 @@ from pathlib import Path
 
 try:
     import tkinter as tk
-    from tkinter import font, messagebox, ttk
+    from tkinter import messagebox, ttk
 except ImportError:
     tk = None
 
@@ -18,22 +18,12 @@ from ..profile import parse_free_slots, validate_profile
 ROOT_DIR = Path(__file__).resolve().parents[2]
 SAMPLE_PROFILE = ROOT_DIR / "docs" / "演示样例" / "样例档案.json"
 EXERCISES = ROOT_DIR / "src" / "data" / "exercises.json"
-DEMO_DB = ROOT_DIR / "src" / "data" / "ui_demo.db"
+DEMO_DB = Path(storage.DB_PATH).with_name("ui_demo.db")
 
 def _configure_style(window):
-    style = ttk.Style(window)
-    families = set(font.families(window))
-    family = next(
-        (name for name in ("Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans CJK SC", "WenQuanYi Zen Hei")
-         if name in families),
-        font.nametofont("TkDefaultFont").actual("family"),
-    )
-    for name in ("TkDefaultFont", "TkTextFont", "TkHeadingFont"):
-        font.nametofont(name, root=window).configure(family=family, size=10)
-    style.configure("Section.TLabel", font=(family, 12, "bold"))
-    style.configure("Title.TLabel", font=(family, 14, "bold"))
-    style.configure("TNotebook.Tab", padding=(12, 5))
-    style.configure("Treeview", rowheight=max(24, font.nametofont("TkDefaultFont", root=window).metrics("linespace") + 7))
+    from .theme import configure
+
+    return configure(window)
 
 
 def _slots_for_day(profile, day):
@@ -81,41 +71,47 @@ class FitWeekApp:
 
     def __init__(self, window, state, db_path, demo):
         from examples import diet_storage
-        from . import calendar_page, profile_page
+        from . import calendar_page, profile_page, report_page
 
         self.window = window
         self.state = state
         self.db_path = db_path
         self.demo_window = None
         self.exercises = scheduler.load_exercises(str(EXERCISES))
-        self.status = tk.StringVar(window, "编辑个人档案后，可以生成七天训练计划。")
+        self.status = tk.StringVar(window, "先完善个人档案，再生成七天训练计划。")
 
-        window.title("FitWeek · " + ("验收样例" if demo else "健身与饮食周计划"))
-        window.geometry("1000x660")
-        window.minsize(900, 600)
+        window.title("FitWeek - " + ("示例模式" if demo else "健身与饮食周计划"))
+        width = min(1140, max(1000, window.winfo_screenwidth() - 100))
+        height = min(800, max(680, window.winfo_screenheight() - 120))
+        window.geometry(f"{width}x{height}")
+        window.minsize(980, 660)
         _configure_style(window)
-        shell = ttk.Frame(window, padding=12)
+        shell = ttk.Frame(window, style="Shell.TFrame", padding=(22, 18, 22, 12))
         shell.pack(fill="both", expand=True)
-        header = ttk.Frame(shell)
-        header.pack(fill="x", pady=(0, 10))
-        ttk.Label(header, text="FitWeek 健身与饮食周计划", style="Title.TLabel").grid(row=0, column=0, sticky="w")
+        header = ttk.Frame(shell, style="Shell.TFrame")
+        header.pack(fill="x", pady=(0, 18))
+        ttk.Label(header, text="FitWeek", style="Title.TLabel").grid(row=0, column=0, sticky="w")
+        ttk.Label(header, text="训练、饮食与本周进展", style="HeaderMuted.TLabel").grid(
+            row=1, column=0, sticky="w", pady=(2, 0)
+        )
         header.columnconfigure(0, weight=1)
         if demo:
-            ttk.Label(header, text="验收样例 · 独立数据", style="Notice.TLabel").grid(
-                row=0, column=1, sticky="e"
+            ttk.Label(header, text="示例模式，独立保存", style="Notice.TLabel").grid(
+                row=0, column=1, rowspan=2, sticky="e"
             )
         else:
-            ttk.Button(header, text="打开验收样例", command=self.on_open_demo).grid(
-                row=0, column=1, sticky="e"
+            ttk.Button(header, text="体验示例", command=self.on_open_demo).grid(
+                row=0, column=1, rowspan=2, sticky="e"
             )
 
         self.tabs = ttk.Notebook(shell)
         self.tabs.pack(fill="both", expand=True)
         self.profile_tab = ttk.Frame(self.tabs)
         self.tabs.add(self.profile_tab, text="个人档案")
-        buttons = ttk.Frame(self.profile_tab, padding=(12, 0, 12, 12))
+        buttons = ttk.Frame(self.profile_tab, padding=(22, 12, 22, 18))
         buttons.pack(fill="x", side="bottom")
-        ttk.Button(buttons, text="生成七天计划", command=self.on_generate).pack(side="right")
+        ttk.Label(buttons, text="保存资料后，可随时重新生成计划。", style="Muted.TLabel").pack(side="left")
+        ttk.Button(buttons, text="生成七天计划", style="Accent.TButton", command=self.on_generate).pack(side="right")
         ttk.Button(buttons, text="保存档案", command=self.on_save_profile).pack(side="right", padx=(0, 6))
         self.profile_page = profile_page.build(self.profile_tab, state)
         self.profile_page.pack(fill="both", expand=True)
@@ -126,7 +122,13 @@ class FitWeekApp:
         self.diet_page = diet_storage.build(self.tabs, state, persist=self._persist_diet)
         self.diet_page.set_calendar_action(self.on_view_training)
         self.tabs.add(self.diet_page, text="饮食配餐")
-        ttk.Label(shell, textvariable=self.status, wraplength=860).pack(fill="x", pady=(6, 0))
+        self.report_page = report_page.build(self.tabs, state)
+        self.tabs.add(self.report_page, text="本周周报")
+        for index in range(4):
+            window.bind(f"<Control-Key-{index + 1}>", lambda _event, tab=index: self.tabs.select(tab))
+        ttk.Label(shell, textvariable=self.status, style="HeaderMuted.TLabel", wraplength=1040).pack(
+            fill="x", pady=(10, 0)
+        )
         if state["plan"]:
             self.tabs.select(self.calendar)
             self.status.set("已载入本地保存的训练与用餐记录。")
@@ -140,12 +142,14 @@ class FitWeekApp:
         self.state.update(updated)
         self.calendar.render(self.state)
         self.diet_page.refresh_context()
+        self.report_page.render(self.state)
         self.status.set(notice)
 
     def _persist_diet(self, updated):
         storage.save_state(updated, self.db_path)
         # 饮食页在回调成功后提交共享状态，再刷新周历中的餐数。
         self.window.after_idle(self.calendar.render, self.state)
+        self.window.after_idle(self.report_page.render, self.state)
 
     def _error(self, error):
         messagebox.showerror("FitWeek", str(error), parent=self.window)

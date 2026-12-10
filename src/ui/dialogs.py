@@ -80,11 +80,11 @@ class _DayDialog(simpledialog.Dialog):
         if background:
             master.configure(background=background)
             self.configure(background=background)
-        panel = ttk.Frame(master, style="Surface.TFrame", padding=(11, 8))
+        panel = ttk.Frame(master, style="Surface.TFrame", padding=(18, 16))
         panel.pack(fill="both", expand=True)
         ttk.Label(panel, text=self.date_iso, style="Section.TLabel").pack(anchor="w")
         fields = ttk.Frame(panel, style="Surface.TFrame")
-        fields.pack(fill="both", expand=True, pady=(6, 0))
+        fields.pack(fill="both", expand=True, pady=(14, 0))
         fields.columnconfigure(1, weight=1)
         focus = self._fields(fields)
         self.error = tk.StringVar(self)
@@ -94,9 +94,9 @@ class _DayDialog(simpledialog.Dialog):
 
     def buttonbox(self):
         """提供保存、取消以及 Enter 和 Escape 快捷键。"""
-        buttons = ttk.Frame(self, style="Surface.TFrame", padding=(16, 0, 16, 12))
+        buttons = ttk.Frame(self, style="Surface.TFrame", padding=(23, 0, 23, 18))
         buttons.pack(fill="x")
-        ttk.Button(buttons, text=self.submit_label, command=self.ok).pack(side="right")
+        ttk.Button(buttons, text=self.submit_label, style="Accent.TButton", command=self.ok).pack(side="right")
         ttk.Button(buttons, text="取消", command=self.cancel).pack(side="right", padx=6)
         self.bind("<Return>", self.ok)
         self.bind("<Escape>", self.cancel)

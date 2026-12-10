@@ -3,6 +3,7 @@ import json
 import math
 import os
 import sqlite3
+import sys
 from contextlib import closing, contextmanager
 from dataclasses import asdict, fields
 from pathlib import Path
@@ -10,7 +11,14 @@ from pathlib import Path
 from .models import AppState
 
 
-DB_PATH = str(Path(__file__).resolve().parent / "data" / "fitweek.db")
+def _default_database_path() -> Path:
+    if getattr(sys, "frozen", False):
+        app_data = Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local")
+        return app_data / "FitWeek" / "fitweek.db"
+    return Path(__file__).resolve().parent / "data" / "fitweek.db"
+
+
+DB_PATH = str(_default_database_path())
 _STATE_KEYS = tuple(field.name for field in fields(AppState))
 _CREATE_TABLE = (
     "CREATE TABLE IF NOT EXISTS app_state "

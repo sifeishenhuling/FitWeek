@@ -63,6 +63,10 @@ class SchedulerCalendarFlowTest(unittest.TestCase):
         finished = ui._day_items(MONDAY)
         self.assertTrue(finished)
         self.assertEqual({item["status"] for item in finished}, {"done"})
+        self.assertEqual(ui.report_page.summary["total_minutes"], 18)
+        self.assertEqual(ui.report_page.summary["weight_series"], [{"date": MONDAY, "weight_kg": 67.8}])
+        self.assertEqual(ui.report_page.summary["target_line"], 62.0)
+        self.assertGreater(ui.report_page.summary["completion_rate"], 0.0)
 
         self.assertTrue(ui.calendar.select_date(WEDNESDAY))
         self.assertTrue(ui.calendar._adjust.instate(["!disabled"]))
@@ -84,9 +88,11 @@ class SchedulerCalendarFlowTest(unittest.TestCase):
                          {"start": "19:30", "end": "19:50", "equipment": ["bodyweight"], "location": "dorm"})
 
         saved = storage.load_state(self.db_path)
+        saved_summary = ui.report_page.summary.copy()
         self._close_window()
         reopened = self._open_window()
         self.assertEqual(reopened.state, saved)
         self.assertEqual(reopened.state["checkins"], [record])
         self.assertEqual(reopened._day_items(MONDAY), finished)
         self.assertEqual(reopened._day_items(WEDNESDAY), adjusted)
+        self.assertEqual(reopened.report_page.summary, saved_summary)

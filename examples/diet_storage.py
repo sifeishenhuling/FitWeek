@@ -21,7 +21,7 @@ MEALS = {"早餐": "breakfast", "午餐": "lunch", "晚餐": "dinner", "加餐":
 MEAL_NAMES = {code: name for name, code in MEALS.items()}
 PREFERENCES = {"杂食": "omnivore", "蛋奶素": "vegetarian", "减少主食份量": "low_carb"}
 PREFERENCE_NAMES = {code: name for name, code in PREFERENCES.items()}
-DEMO_DB = ROOT / "src" / "data" / "diet_demo.db"
+DEMO_DB = Path(storage.DB_PATH).with_name("diet_demo.db")
 
 
 def sample_state():
@@ -37,12 +37,13 @@ def sample_state():
 def _table(parent, columns, height):
     # 表头、滚动条和双击编辑交互改编自 Calorie Tracker 的 LogView，许可证见 docs/licenses。
     frame = ttk.Frame(parent)
-    frame.pack(fill="both", expand=True, pady=4)
+    frame.pack(fill="both", expand=True, pady=(8, 0))
     tree = ttk.Treeview(frame, columns=[key for key, _, _ in columns], show="headings",
                         height=height, selectmode="browse")
     for key, label, width in columns:
-        tree.heading(key, text=label)
-        tree.column(key, width=width, minwidth=45, stretch=True)
+        anchor = "e" if key in {"grams", "kcal", "protein"} else "w"
+        tree.heading(key, text=label, anchor=anchor)
+        tree.column(key, width=width, minwidth=55, stretch=key in {"food", "foods", "note"}, anchor=anchor)
     bar = ttk.Scrollbar(frame, orient="vertical", command=tree.yview)
     tree.configure(yscrollcommand=bar.set)
     tree.pack(side="left", fill="both", expand=True)
@@ -67,15 +68,29 @@ class WeekMenu(tk.Toplevel):
         super().__init__(parent)
         self.title("本周食堂搭配")
         self.transient(parent.winfo_toplevel())
+        self.geometry("1040x660")
+        self.minsize(900, 540)
         self.meals = meals
         self.page = parent
         self.training_dates = training_dates
-        panel = ttk.Frame(self, padding=10)
+        panel = ttk.Frame(self, padding=22)
         panel.pack(fill="both", expand=True)
-        ttk.Label(panel, text=f"{meals[0]['date']} 至 {meals[-1]['date']}　　{parent.preference.get()}").pack(anchor="w")
-        self.table = _table(panel, [("day", "日期", 92), ("training", "训练安排", 70),
-                                    ("meal", "餐次", 50), ("foods", "食材与示例份量", 430),
-                                    ("kcal", "千卡", 55), ("protein", "蛋白质（克）", 86)], 13)
+        ttk.Label(panel, text="本周食堂搭配", style="PageTitle.TLabel").pack(anchor="w")
+        ttk.Label(panel, text=f"{meals[0]['date']} 至 {meals[-1]['date']}，{parent.preference.get()}。选中餐次可载入编辑。",
+                  style="Muted.TLabel").pack(anchor="w", pady=(5, 12))
+        bottom = ttk.Frame(panel)
+        bottom.pack(side="bottom", fill="x", pady=(12, 0))
+        ttk.Button(bottom, text="载入选中餐次", style="Accent.TButton", command=self.on_use).pack(side="right")
+        ttk.Button(bottom, text="关闭", command=self.destroy).pack(side="right", padx=(0, 8))
+        self.description = tk.StringVar(self)
+        self.guidance = tk.StringVar(self)
+        ttk.Label(panel, textvariable=self.guidance, style="Muted.TLabel", wraplength=970,
+                  justify="left").pack(side="bottom", fill="x", pady=(7, 0))
+        ttk.Label(panel, textvariable=self.description, wraplength=970,
+                  justify="left").pack(side="bottom", fill="x", pady=(10, 0))
+        self.table = _table(panel, [("day", "日期", 100), ("training", "训练安排", 80),
+                                    ("meal", "餐次", 62), ("foods", "食材与示例份量", 430),
+                                    ("kcal", "千卡", 75), ("protein", "蛋白质（克）", 110)], 10)
         for i, meal in enumerate(meals):
             totals = diet.estimate_nutrition(meal["foods"], parent.foods)
             parts = [f"{parent.by_id[f['food_id']]['name']} {f['grams']}克" for f in meal["foods"]]
@@ -86,11 +101,6 @@ class WeekMenu(tk.Toplevel):
             if day == selected_date and meal["meal_type"] == "lunch":
                 self.table.selection_set(str(i))
                 self.table.see(str(i))
-        self.description = tk.StringVar(self)
-        ttk.Label(panel, textvariable=self.description, wraplength=730).pack(anchor="w", pady=(5, 0))
-        self.guidance = tk.StringVar(self)
-        ttk.Label(panel, textvariable=self.guidance, wraplength=730).pack(anchor="w", pady=5)
-        ttk.Button(panel, text="载入选中餐次", command=self.on_use).pack(anchor="e")
         self.table.bind("<<TreeviewSelect>>", self.on_select)
         self.table.bind("<Double-1>", self.on_use)
         self.table.bind("<Return>", self.on_use)
@@ -130,7 +140,7 @@ class DietPage(ttk.Frame):
     """按建议或实际进食编辑一餐，把完整状态交给 persist 保存。"""
 
     def __init__(self, parent, app_state, persist):
-        super().__init__(parent, padding=12)
+        super().__init__(parent, padding=22)
         self.state = app_state
         self.persist = persist
         self.foods = diet.load_foods()
@@ -165,10 +175,17 @@ class DietPage(ttk.Frame):
         self.refresh_context()
 
     def _layout(self):
-        self.tabs = ttk.Notebook(self)
+        ttk.Label(self, textvariable=self.status, style="Muted.TLabel", wraplength=1000).pack(
+            side="bottom", fill="x", pady=(10, 0)
+        )
+        ttk.Label(self, text="饮食配餐", style="PageTitle.TLabel").pack(anchor="w")
+        ttk.Label(self, text="选择一餐，调整食材与份量，保存实际用餐记录。", style="Muted.TLabel").pack(
+            anchor="w", pady=(5, 15)
+        )
+        self.tabs = ttk.Notebook(self, style="Sub.TNotebook")
         self.tabs.pack(fill="both", expand=True)
-        editor = ttk.Frame(self.tabs, padding=12)
-        history = ttk.Frame(self.tabs, padding=12)
+        editor = ttk.Frame(self.tabs, padding=(0, 14, 0, 0))
+        history = ttk.Frame(self.tabs, padding=(0, 14, 0, 0))
         self.tabs.add(editor, text="记录一餐")
         self.tabs.add(history, text="历史记录")
         top = ttk.Frame(editor)
@@ -184,7 +201,7 @@ class DietPage(ttk.Frame):
             control.bind("<<ComboboxSelected>>", self.on_condition)
         date_entry.bind("<Return>", self.on_condition)
         date_entry.bind("<FocusOut>", self.on_condition)
-        choose = ttk.Menubutton(top, text="选择搭配 ▾")
+        choose = ttk.Menubutton(top, text="搭配与目标")
         menu = tk.Menu(choose, tearoff=False)
         menu.add_command(label="设置配餐目标…", command=self.on_targets)
         menu.add_command(label="按当前条件生成", command=self.on_recommend)
@@ -196,33 +213,32 @@ class DietPage(ttk.Frame):
 
         context_row = ttk.Frame(editor)
         context_row.pack(fill="x", pady=(0, 4))
-        ttk.Label(context_row, textvariable=self.context, style="Muted.TLabel", wraplength=680).pack(side="left")
+        ttk.Label(context_row, textvariable=self.context, style="Muted.TLabel", wraplength=800).pack(side="left")
         self.calendar_button = ttk.Button(context_row, text="查看训练", command=self.on_calendar)
 
         toolbar = ttk.Frame(editor)
         toolbar.pack(fill="x", pady=(5, 0))
-        ttk.Label(toolbar, text="本餐食材", font=("Microsoft YaHei UI", 12, "bold")).pack(side="left")
+        ttk.Label(toolbar, text="本餐食材", style="Section.TLabel").pack(side="left")
         ttk.Button(toolbar, text="一键配餐", command=self.on_plan).pack(side="left", padx=10)
         self.edit_button = ttk.Button(toolbar, text="编辑 / 换食材", command=self.on_ingredient)
         self.edit_button.pack(side="right")
         ttk.Button(toolbar, text="添加食材", command=self.on_add).pack(side="right", padx=6)
-        self.items = _table(editor, [("food", "食材与做法", 315), ("grams", "可食部（克）", 95),
-                                     ("kcal", "能量（千卡）", 100)], 5)
-        self.items.bind("<Double-1>", self.on_ingredient)
-        self.items.bind("<Return>", self.on_ingredient)
-        ttk.Label(editor, textvariable=self.total).pack(anchor="w", pady=(6, 12))
         memo = ttk.Frame(editor)
-        memo.pack(fill="x")
+        memo.pack(side="bottom", fill="x", pady=(12, 0))
         ttk.Label(memo, text="用餐备注").pack(side="left")
         ttk.Entry(memo, textvariable=self.note).pack(side="left", fill="x", expand=True, padx=6)
-        ttk.Button(memo, text="保存本餐", command=self.on_save).pack(side="right")
+        ttk.Button(memo, text="保存本餐", style="Accent.TButton", command=self.on_save).pack(side="right")
+        ttk.Label(editor, textvariable=self.total, wraplength=1000).pack(side="bottom", anchor="w", pady=(12, 0))
+        self.items = _table(editor, [("food", "食材与做法", 390), ("grams", "可食部（克）", 130),
+                                     ("kcal", "能量（千卡）", 130)], 5)
+        self.items.bind("<Double-1>", self.on_ingredient)
+        self.items.bind("<Return>", self.on_ingredient)
 
         ttk.Label(history, text="双击一条用餐记录即可查看或修改。").pack(anchor="w")
         self.history = _table(history, [("date", "日期", 100), ("meal", "餐次", 60),
                                       ("kcal", "估算能量（千卡）", 120), ("note", "备注", 240)], 8)
         self.history.bind("<Double-1>", self.on_edit)
         self.history.bind("<Return>", self.on_edit)
-        ttk.Label(self, textvariable=self.status, wraplength=740).pack(anchor="w", pady=(6, 0))
 
     def preference_code(self):
         """返回当前所选饮食偏好的公共编号。"""
@@ -606,9 +622,11 @@ def open_demo(db_path=DEMO_DB):
     if state is None:
         state = sample_state()
     root = tk.Tk()
-    root.title("FitWeek · 饮食与存储验收")
-    root.geometry("810x470")
-    root.minsize(700, 435)
+    from src.ui.theme import configure
+    configure(root)
+    root.title("FitWeek - 饮食示例")
+    root.geometry("1060x720")
+    root.minsize(900, 600)
     profile = state["profile"] or {}
     items = (state["plan"] or {}).get("items", [])
     checks = state["checkins"]
