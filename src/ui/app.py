@@ -1,48 +1,379 @@
-"""FitWeek 主窗口骨架。负责人：界面与周历组。"""
+"""FitWeek 主窗口，连接档案、训练周历、饮食配餐和本地存储。"""
+
+import json
+from datetime import date, datetime, time, timedelta
+from pathlib import Path
+
 try:
     import tkinter as tk
-    from tkinter import ttk
-except ImportError:  # 本机 Python 未带 tkinter 时给出明确提示，避免直接崩溃
+    from tkinter import font, messagebox, ttk
+except ImportError:
     tk = None
-    ttk = None
+
+from .. import scheduler, storage
+from ..models import AppState
+from ..profile import parse_free_slots, validate_profile
 
 
-def build(parent=None, app_state=None):
-    """构建主界面并返回窗口对象。界面与周历组在此接入档案表单、周历、饮食与周报页。"""
+ROOT_DIR = Path(__file__).resolve().parents[2]
+SAMPLE_PROFILE = ROOT_DIR / "docs" / "演示样例" / "样例档案.json"
+EXERCISES = ROOT_DIR / "src" / "data" / "exercises.json"
+DEMO_DB = ROOT_DIR / "src" / "data" / "ui_demo.db"
+
+def _configure_style(window):
+    style = ttk.Style(window)
+    families = set(font.families(window))
+    family = next(
+        (name for name in ("Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans CJK SC", "WenQuanYi Zen Hei")
+         if name in families),
+        font.nametofont("TkDefaultFont").actual("family"),
+    )
+    for name in ("TkDefaultFont", "TkTextFont", "TkHeadingFont"):
+        font.nametofont(name, root=window).configure(family=family, size=10)
+    style.configure("Section.TLabel", font=(family, 12, "bold"))
+    style.configure("Title.TLabel", font=(family, 14, "bold"))
+    style.configure("TNotebook.Tab", padding=(12, 5))
+    style.configure("Treeview", rowheight=max(24, font.nametofont("TkDefaultFont", root=window).metrics("linespace") + 7))
+
+
+def _slots_for_day(profile, day):
+    weekday = date.fromisoformat(day).weekday()
+    return [slot for slot in parse_free_slots(profile) if slot["day"] == weekday]
+
+
+def _slot_minutes(slot):
+    start = time.fromisoformat(slot["start"])
+    end = time.fromisoformat(slot["end"])
+    return (end.hour - start.hour) * 60 + end.minute - start.minute
+
+
+def _day_slots(profile, day, adjustment):
+    if adjustment is None:
+        return _slots_for_day(profile, day)
+    if not adjustment["start"]:
+        return []
+    return [{
+        "day": date.fromisoformat(day).weekday(),
+        "start": adjustment["start"], "end": adjustment["end"],
+    }]
+
+
+def _keep_completed(previous, updated, checkins):
+    """保留新周范围内的已完成动作和已打卡日期，避免生成或重排覆盖历史。"""
+    start = date.fromisoformat(updated["start_date"])
+    days = {(start + timedelta(days=offset)).isoformat() for offset in range(7)}
+    checked_dates = {record["date"] for record in checkins}
+    old_items = (previous or {}).get("items", [])
+    preserved = [
+        item for item in old_items
+        if item["date"] in days and (item["status"] == "done" or item["date"] in checked_dates)
+    ]
+    preserved_ids = {item["id"] for item in preserved}
+    items = preserved + [
+        item for item in updated["items"]
+        if item["id"] not in preserved_ids and item["date"] not in checked_dates
+    ]
+    return {**updated, "items": sorted(items, key=lambda item: item["date"])}
+
+
+class FitWeekApp:
+    """各页面共享同一个 AppState 和 SQLite 文件。"""
+
+    def __init__(self, window, state, db_path, demo):
+        from examples import diet_storage
+        from . import calendar_page, profile_page
+
+        self.window = window
+        self.state = state
+        self.db_path = db_path
+        self.demo_window = None
+        self.exercises = scheduler.load_exercises(str(EXERCISES))
+        self.status = tk.StringVar(window, "编辑个人档案后，可以生成七天训练计划。")
+
+        window.title("FitWeek · " + ("验收样例" if demo else "健身与饮食周计划"))
+        window.geometry("1000x660")
+        window.minsize(900, 600)
+        _configure_style(window)
+        shell = ttk.Frame(window, padding=12)
+        shell.pack(fill="both", expand=True)
+        header = ttk.Frame(shell)
+        header.pack(fill="x", pady=(0, 10))
+        ttk.Label(header, text="FitWeek 健身与饮食周计划", style="Title.TLabel").grid(row=0, column=0, sticky="w")
+        header.columnconfigure(0, weight=1)
+        if demo:
+            ttk.Label(header, text="验收样例 · 独立数据", style="Notice.TLabel").grid(
+                row=0, column=1, sticky="e"
+            )
+        else:
+            ttk.Button(header, text="打开验收样例", command=self.on_open_demo).grid(
+                row=0, column=1, sticky="e"
+            )
+
+        self.tabs = ttk.Notebook(shell)
+        self.tabs.pack(fill="both", expand=True)
+        self.profile_tab = ttk.Frame(self.tabs)
+        self.tabs.add(self.profile_tab, text="个人档案")
+        buttons = ttk.Frame(self.profile_tab, padding=(12, 0, 12, 12))
+        buttons.pack(fill="x", side="bottom")
+        ttk.Button(buttons, text="生成七天计划", command=self.on_generate).pack(side="right")
+        ttk.Button(buttons, text="保存档案", command=self.on_save_profile).pack(side="right", padx=(0, 6))
+        self.profile_page = profile_page.build(self.profile_tab, state)
+        self.profile_page.pack(fill="both", expand=True)
+
+        self.calendar = calendar_page.build(self.tabs, state)
+        self.calendar.set_actions(self.on_adjust, self.on_replace, self.on_checkin, self.on_view_meal)
+        self.tabs.add(self.calendar, text="训练周历")
+        self.diet_page = diet_storage.build(self.tabs, state, persist=self._persist_diet)
+        self.diet_page.set_calendar_action(self.on_view_training)
+        self.tabs.add(self.diet_page, text="饮食配餐")
+        ttk.Label(shell, textvariable=self.status, wraplength=860).pack(fill="x", pady=(6, 0))
+        if state["plan"]:
+            self.tabs.select(self.calendar)
+            self.status.set("已载入本地保存的训练与用餐记录。")
+
+    def _save(self, notice, **changes):
+        updated = {
+            **self.state, **changes,
+            "last_saved": datetime.now().astimezone().isoformat(timespec="seconds"),
+        }
+        storage.save_state(updated, self.db_path)
+        self.state.update(updated)
+        self.calendar.render(self.state)
+        self.diet_page.refresh_context()
+        self.status.set(notice)
+
+    def _persist_diet(self, updated):
+        storage.save_state(updated, self.db_path)
+        # 饮食页在回调成功后提交共享状态，再刷新周历中的餐数。
+        self.window.after_idle(self.calendar.render, self.state)
+
+    def _error(self, error):
+        messagebox.showerror("FitWeek", str(error), parent=self.window)
+
+    def on_view_meal(self, day):
+        """带上所选日期打开配餐页，尊重正在编辑的用餐草稿。"""
+        if not self.diet_page.refresh_context(day=day):
+            return False
+        self.tabs.select(self.diet_page)
+        self.status.set(f"{day} 的用餐搭配与记录。")
+        return True
+
+    def on_view_training(self, day):
+        """从配餐页回到同一天的训练详情。"""
+        if self.state["plan"] is None:
+            self.tabs.select(self.profile_tab)
+            self.status.set("请先在个人档案中生成七天训练计划。")
+            return False
+        if not self.calendar.select_date(day):
+            self.status.set(f"{day} 不在当前七天计划内。")
+            return False
+        self.tabs.select(self.calendar)
+        self.status.set(f"{day} 的训练与打卡记录。")
+        return True
+
+    def on_open_demo(self):
+        """打开独立验收档案以及上次保存在演示库中的周历。"""
+        if self.demo_window is not None and self.demo_window.winfo_exists():
+            self.demo_window.lift()
+            self.demo_window.focus_set()
+            return
+        demo_window = tk.Toplevel(self.window)
+        try:
+            build(demo_window, db_path=DEMO_DB, demo=True)
+        except (ValueError, OSError) as error:
+            demo_window.destroy()
+            self._error(error)
+        else:
+            self.demo_window = demo_window
+
+    def on_save_profile(self):
+        """校验并保存档案，保留现有周计划和打卡。"""
+        try:
+            profile = self.profile_page.read_profile()
+            self._save("个人档案已保存。", profile=profile)
+            self.profile_page.set_profile(profile)
+        except ValueError as error:
+            self._error(error)
+
+    def on_generate(self):
+        """用档案生成周计划，并保留该周已完成的训练。"""
+        try:
+            profile = self.profile_page.read_profile()
+            previous = self.state["plan"]
+            generated = scheduler.generate_plan(profile, self.exercises, profile["start_date"])
+            plan = _keep_completed(previous, generated, self.state["checkins"])
+            if previous and previous["start_date"] == plan["start_date"]:
+                plan["version"] = max(plan["version"], previous["version"] + 1)
+            self._save("七天计划已保存。选择日期可查看动作和打卡。", profile=profile, plan=plan)
+            self.profile_page.set_profile(profile)
+            self.tabs.select(self.calendar)
+        except ValueError as error:
+            self._error(error)
+
+    def _day_items(self, day):
+        return [item for item in self.state["plan"]["items"] if item["date"] == day]
+
+    def _day_locked(self, day):
+        return any(record["date"] == day for record in self.state["checkins"])
+
+    def on_adjust(self, day):
+        """提交所选日期的时段、地点和器械变化，并保存返回的新周历。"""
+        from . import dialogs
+
+        if self._day_locked(day):
+            return
+        profile = self.state["profile"]
+        if profile is None:
+            self._error("请先保存个人档案。")
+            return
+        items = self._day_items(day)
+        if not any(item["status"] != "done" for item in items):
+            return
+        saved = dialogs.read_adjustment(items)
+        slots = _day_slots(profile, day, saved)
+        equipment = saved["equipment"] if saved else profile["equipment"]
+        location = saved["location"] if saved else None
+        change = dialogs.adjust_day(self.window, day, slots, equipment, location)
+        if change is None:
+            return
+
+        try:
+            previous = self.state["plan"]
+            # 接口重排 planned 项，选中日期的既有待安排项和重排项可以再次提交。
+            candidate = {
+                **previous, "items": [
+                    {**item, "status": "planned", "note": dialogs.scheduler_note(item.get("note") or "")}
+                    if item["date"] == day and item["status"] != "done"
+                    else item.copy()
+                    for item in previous["items"]
+                ],
+            }
+            constraint = {key: change[key] for key in ("date", "available_minutes", "equipment", "location")}
+            updated, notices = scheduler.reschedule_remaining(candidate, profile, constraint, self.exercises)
+            condition_note = dialogs.adjustment_note(change)
+            updated = {
+                **updated,
+                "items": [
+                    {**item, "note": "\n".join(filter(None, (item.get("note"), condition_note)))}
+                    if item["date"] == day and item["status"] != "done" else item
+                    for item in updated["items"]
+                ],
+                "version": max(previous["version"] + 1, updated["version"]),
+            }
+            plan = _keep_completed(previous, updated, self.state["checkins"])
+            self._save(" ".join(notices) or "所选日期的训练时段已更新。", plan=plan)
+        except ValueError as error:
+            self._error(error)
+
+    def on_replace(self, day, item_id):
+        """筛选当天可用的替换动作，选定后保存。"""
+        from . import dialogs
+
+        if self._day_locked(day):
+            return
+        profile = self.state["profile"]
+        if profile is None:
+            self._error("请先保存个人档案。")
+            return
+        items = self._day_items(day)
+        item = next((entry for entry in items if entry["id"] == item_id), None)
+        if item is None or item["status"] not in {"planned", "rescheduled"}:
+            return
+
+        saved = dialogs.read_adjustment(items)
+        slots = _day_slots(profile, day, saved)
+        used_minutes = sum(entry["duration_min"] for entry in items
+                           if entry["id"] != item_id and entry["status"] != "pending")
+        capacity = max((_slot_minutes(slot) for slot in slots), default=0 if saved else item["duration_min"])
+        candidate_profile = profile
+        if saved is not None:
+            weekday = date.fromisoformat(day).weekday()
+            candidate_profile = {
+                **profile, "equipment": saved["equipment"],
+                "free_slots": [slot for slot in profile["free_slots"] if slot["day"] != weekday] + slots,
+            }
+        try:
+            eligible = scheduler.filter_exercises(self.exercises, candidate_profile,
+                                                  max(0, capacity - used_minutes), day)
+            if saved and saved["location"] == "dorm":
+                eligible = [exercise for exercise in eligible if exercise["equipment"] != "gym"]
+            used = {entry["exercise_id"] for entry in items if entry["status"] != "pending"}
+            choices = [entry for entry in eligible if entry["id"] not in used]
+            if not choices:
+                raise ValueError("按当天的时长、器械和训练经验，暂时没有可替换的动作。")
+            current = next((entry for entry in self.exercises if entry["id"] == item["exercise_id"]), {})
+            gym_available = "gym" in candidate_profile["equipment"]
+            choices.sort(key=lambda entry: (
+                gym_available and entry["equipment"] != "gym",
+                entry["body_part"] != current.get("body_part"),
+            ))
+            exercise = dialogs.choose_exercise(self.window, day, choices)
+            if exercise is None:
+                return
+            plan = self.state["plan"]
+            replacement = {**item, "exercise_id": exercise["id"], "name": exercise["name"],
+                           "duration_min": exercise["duration_min"]}
+            new_items = [replacement if entry["id"] == item_id else entry for entry in plan["items"]]
+            self._save(f"已将「{item['name']}」换成「{exercise['name']}」。",
+                       plan={**plan, "items": new_items, "version": plan["version"] + 1})
+        except ValueError as error:
+            self._error(error)
+
+    def on_checkin(self, day):
+        """保存当天的实际时长、可选体重和备注，并标记可执行动作已完成。"""
+        from . import dialogs
+
+        if self._day_locked(day):
+            return
+        items = [item for item in self._day_items(day) if item["status"] in {"planned", "rescheduled"}]
+        if not items:
+            return
+        minutes = sum(item["duration_min"] for item in items)
+        weight = (self.state["profile"] or {}).get("weight_kg")
+        record = dialogs.record_checkin(self.window, day, minutes, weight)
+        if record is None:
+            return
+        plan = self.state["plan"]
+        completed = {item["id"] for item in items}
+        updated_items = [
+            {**item, "status": "done"} if item["id"] in completed else item
+            for item in plan["items"]
+        ]
+        try:
+            self._save("训练打卡已保存。", checkins=[*self.state["checkins"], record],
+                       plan={**plan, "items": updated_items, "version": plan["version"] + 1})
+        except ValueError as error:
+            self._error(error)
+
+
+def build(parent=None, app_state=None, *, db_path=storage.DB_PATH, demo=False):
+    """构建窗口并返回 Tk 对象，可注入 AppState 字典或独立数据库路径。"""
     if tk is None:
         raise RuntimeError("当前 Python 缺少 tkinter，请安装带 tkinter 的 Python 3.10+")
-
-    root = parent if parent is not None else tk.Tk()
-    root.title("FitWeek 健身与饮食周计划")
-    root.geometry("900x620")
-
-    title = ttk.Label(root, text="FitWeek 健身与饮食周计划", font=("Microsoft YaHei", 16, "bold"))
-    title.pack(pady=18)
-
-    note = ttk.Label(
-        root,
-        text="项目骨架已就绪。档案表单 / 七天周历 / 饮食记录 / 打卡周报 由界面与周历组按接口规范实现。",
-        wraplength=700,
-        justify="center",
-    )
-    note.pack(pady=8)
-
-    hint = ttk.Label(
-        root,
-        text="先读 README.md 与 接口规范.md，再在 feature/ui 分支开发；公共数据结构见 src/models.py。",
-        wraplength=700,
-        justify="center",
-        foreground="#666666",
-    )
-    hint.pack(pady=8)
-
-    return root
+    if app_state is None:
+        app_state = storage.load_state(db_path)
+    if app_state is None:
+        app_state = AppState().to_dict()
+        if demo:
+            data = json.loads(SAMPLE_PROFILE.read_text(encoding="utf-8"))
+            app_state["profile"] = validate_profile(data)
+    window = parent if parent is not None else tk.Tk()
+    window.fitweek = FitWeekApp(window, AppState().to_dict() | app_state, db_path, demo)
+    return window
 
 
 def main():
-    """程序入口：创建主窗口并进入事件循环。"""
-    root = build()
-    root.mainloop()
+    """运行桌面应用，数据库或静态资源读取失败时向用户显示错误。"""
+    if tk is None:
+        raise RuntimeError("当前 Python 缺少 tkinter，请安装带 tkinter 的 Python 3.10+")
+    root = tk.Tk()
+    try:
+        build(root)
+    except (OSError, ValueError) as error:
+        messagebox.showerror("无法打开 FitWeek", str(error), parent=root)
+        root.destroy()
+    else:
+        root.mainloop()
 
 
 if __name__ == "__main__":

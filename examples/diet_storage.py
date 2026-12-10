@@ -4,7 +4,7 @@ import json
 import sqlite3
 import sys
 import tkinter as tk
-from datetime import datetime
+from datetime import date as calendar_date, datetime
 from pathlib import Path
 from tkinter import messagebox, ttk
 
@@ -12,12 +12,15 @@ ROOT = Path(__file__).resolve().parents[1]
 if __name__ == "__main__" and not __package__:
     sys.path.insert(0, str(ROOT))
 
-from src import diet, storage
+from examples.ingredient_editor import IngredientEditor
+from examples.meal_targets import TargetDialog
+from src import diet, meal_planner, storage
 from src.models import AppState, CheckIn, PlanItem, Profile, WeekPlan
 
 MEALS = {"早餐": "breakfast", "午餐": "lunch", "晚餐": "dinner", "加餐": "snack"}
 MEAL_NAMES = {code: name for name, code in MEALS.items()}
 PREFERENCES = {"杂食": "omnivore", "蛋奶素": "vegetarian", "减少主食份量": "low_carb"}
+PREFERENCE_NAMES = {code: name for name, code in PREFERENCES.items()}
 DEMO_DB = ROOT / "src" / "data" / "diet_demo.db"
 
 
@@ -45,6 +48,16 @@ def _table(parent, columns, height):
     tree.pack(side="left", fill="both", expand=True)
     bar.pack(side="right", fill="y")
     return tree
+
+
+def _iso_day(value):
+    try:
+        day = calendar_date.fromisoformat(value)
+    except (TypeError, ValueError):
+        raise ValueError("日期请填写有效的 YYYY-MM-DD。") from None
+    if day.isoformat() != value:
+        raise ValueError("日期请填写有效的 YYYY-MM-DD。")
+    return day
 
 
 class WeekMenu(tk.Toplevel):
@@ -103,9 +116,13 @@ class WeekMenu(tk.Toplevel):
         selected = self.table.selection()
         if selected:
             meal = self.meals[int(selected[0])]
+            if not self.page._confirm_discard(parent=self):
+                return
             self.page.date.set(meal["date"])
+            self.page._editor_day = meal["date"]
             self.page.meal_type.set(MEAL_NAMES[meal["meal_type"]])
             self.page._use_suggestion(meal)
+            self.page.refresh_context()
             self.destroy()
 
 
@@ -119,80 +136,316 @@ class DietPage(ttk.Frame):
         self.foods = diet.load_foods()
         self.record_foods = diet.load_record_foods()
         self.by_id = {f["id"]: f for f in self.record_foods}
-        self.by_name = {f["name"]: f["id"] for f in self.foods}
-        self.offered_ids = set(self.by_name.values())
+        self.offered_ids = {f["id"] for f in self.foods}
         self.draft = []
         self.editing = None
         profile = app_state.get("profile") or {}
         self.date = tk.StringVar(self, profile.get("start_date") or datetime.now().date().isoformat())
+        self._editor_day = self.date.get()
         self.meal_type = tk.StringVar(self, "午餐")
-        preference = profile.get("diet_preference", "omnivore")
-        self.preference = tk.StringVar(self, next((k for k, v in PREFERENCES.items() if v == preference), "杂食"))
+        self._profile_preference = profile.get("diet_preference", "omnivore")
+        self.preference = tk.StringVar(self, PREFERENCE_NAMES.get(self._profile_preference, "杂食"))
         self.note = tk.StringVar(self)
-        self.grams = tk.StringVar(self, "100")
+        self.template_key = None
+        self.planner_person = {k: profile[k] for k in ("height_cm", "weight_kg", "age", "sex", "activity")
+                               if profile.get(k) is not None}
+        self._profile_body = {key: profile.get(key) for key in ("height_cm", "weight_kg")}
+        self.planner_settings = {}
+        self.active_targets = None
+        self.plan_key = None
+        self.variant = 0
+        self._baseline = self._draft_snapshot()
         self.total = tk.StringVar(self)
         self.status = tk.StringVar(self)
+        self.context = tk.StringVar(self)
+        self._calendar_action = None
         self._layout()
-        self._refresh_draft()
+        self.on_recommend()
         self._refresh_history()
+        self.refresh_context()
 
     def _layout(self):
-        top = ttk.Frame(self)
-        top.pack(fill="x")
+        self.tabs = ttk.Notebook(self)
+        self.tabs.pack(fill="both", expand=True)
+        editor = ttk.Frame(self.tabs, padding=12)
+        history = ttk.Frame(self.tabs, padding=12)
+        self.tabs.add(editor, text="记录一餐")
+        self.tabs.add(history, text="历史记录")
+        top = ttk.Frame(editor)
+        top.pack(fill="x", pady=(0, 10))
+        date_entry = ttk.Entry(top, textvariable=self.date, width=12)
         for title, control in (
-            ("日期", ttk.Entry(top, textvariable=self.date, width=12)),
+            ("日期", date_entry),
             ("餐次", ttk.Combobox(top, textvariable=self.meal_type, values=list(MEALS), state="readonly", width=6)),
-            ("选餐偏好", ttk.Combobox(top, textvariable=self.preference, values=list(PREFERENCES), state="readonly", width=14)),
+            ("偏好", ttk.Combobox(top, textvariable=self.preference, values=list(PREFERENCES), state="readonly", width=13)),
         ):
             ttk.Label(top, text=title).pack(side="left")
-            control.pack(side="left", padx=(3, 12))
-        ttk.Button(top, text="载入食堂搭配", command=self.on_recommend).pack(side="left")
-        ttk.Button(top, text="本周搭配", command=self.on_week).pack(side="left", padx=3)
-        ttk.Button(top, text="新建空白记录", command=self.on_new).pack(side="left", padx=6)
-        edit = ttk.LabelFrame(self, text="这一餐实际吃了什么", padding=8)
-        edit.pack(fill="both", expand=True, pady=(10, 4))
-        self.items = _table(edit, [("food", "食物与做法", 300), ("grams", "可食部（克）", 90)], 5)
-        self.items.bind("<<TreeviewSelect>>", self.on_select)
-        self.preference.trace_add("write", lambda *_: self.on_select())
-        row = ttk.Frame(edit)
-        row.pack(fill="x", pady=3)
-        ttk.Label(row, text="克数").pack(side="left")
-        ttk.Entry(row, textvariable=self.grams, width=7).pack(side="left", padx=4)
-        ttk.Button(row, text="更新选中项份量", command=self.on_portion).pack(side="left")
-        ttk.Button(row, text="移除选中项", command=self.on_remove).pack(side="left", padx=4)
-        self.replacement = ttk.Combobox(row, state="readonly", width=25)
-        self.replacement.pack(side="left", padx=(12, 4))
-        ttk.Button(row, text="按偏好替换", command=self.on_replace).pack(side="left")
-        add = ttk.Frame(edit)
-        add.pack(fill="x", pady=3)
-        self.extra = ttk.Combobox(add, values=list(self.by_name), state="readonly", width=30)
-        self.extra.pack(side="left")
-        ttk.Button(add, text="按上方克数添加食物", command=self.on_add).pack(side="left", padx=4)
-        ttk.Label(edit, textvariable=self.total).pack(anchor="w", pady=6)
-        memo = ttk.Frame(edit)
+            control.pack(side="left", padx=(3, 10))
+            control.bind("<<ComboboxSelected>>", self.on_condition)
+        date_entry.bind("<Return>", self.on_condition)
+        date_entry.bind("<FocusOut>", self.on_condition)
+        choose = ttk.Menubutton(top, text="选择搭配 ▾")
+        menu = tk.Menu(choose, tearoff=False)
+        menu.add_command(label="设置配餐目标…", command=self.on_targets)
+        menu.add_command(label="按当前条件生成", command=self.on_recommend)
+        menu.add_command(label="查看本周搭配", command=self.on_week)
+        menu.add_separator()
+        menu.add_command(label="新建空白记录", command=self.on_new)
+        choose.configure(menu=menu)
+        choose.pack(side="right")
+
+        context_row = ttk.Frame(editor)
+        context_row.pack(fill="x", pady=(0, 4))
+        ttk.Label(context_row, textvariable=self.context, style="Muted.TLabel", wraplength=680).pack(side="left")
+        self.calendar_button = ttk.Button(context_row, text="查看训练", command=self.on_calendar)
+
+        toolbar = ttk.Frame(editor)
+        toolbar.pack(fill="x", pady=(5, 0))
+        ttk.Label(toolbar, text="本餐食材", font=("Microsoft YaHei UI", 12, "bold")).pack(side="left")
+        ttk.Button(toolbar, text="一键配餐", command=self.on_plan).pack(side="left", padx=10)
+        self.edit_button = ttk.Button(toolbar, text="编辑 / 换食材", command=self.on_ingredient)
+        self.edit_button.pack(side="right")
+        ttk.Button(toolbar, text="添加食材", command=self.on_add).pack(side="right", padx=6)
+        self.items = _table(editor, [("food", "食材与做法", 315), ("grams", "可食部（克）", 95),
+                                     ("kcal", "能量（千卡）", 100)], 5)
+        self.items.bind("<Double-1>", self.on_ingredient)
+        self.items.bind("<Return>", self.on_ingredient)
+        ttk.Label(editor, textvariable=self.total).pack(anchor="w", pady=(6, 12))
+        memo = ttk.Frame(editor)
         memo.pack(fill="x")
         ttk.Label(memo, text="用餐备注").pack(side="left")
-        ttk.Entry(memo, textvariable=self.note).pack(side="left", fill="x", expand=True, padx=5)
-        ttk.Button(memo, text="保存这条记录", command=self.on_save).pack(side="right")
-        history = ttk.LabelFrame(self, text="已保存的记录（双击编辑）", padding=8)
-        history.pack(fill="both", expand=True)
+        ttk.Entry(memo, textvariable=self.note).pack(side="left", fill="x", expand=True, padx=6)
+        ttk.Button(memo, text="保存本餐", command=self.on_save).pack(side="right")
+
+        ttk.Label(history, text="双击一条用餐记录即可查看或修改。").pack(anchor="w")
         self.history = _table(history, [("date", "日期", 100), ("meal", "餐次", 60),
-                                      ("kcal", "估算能量（千卡）", 120), ("note", "备注", 240)], 4)
+                                      ("kcal", "估算能量（千卡）", 120), ("note", "备注", 240)], 8)
         self.history.bind("<Double-1>", self.on_edit)
         self.history.bind("<Return>", self.on_edit)
-        ttk.Label(self, textvariable=self.status, wraplength=780).pack(anchor="w", pady=(4, 0))
+        ttk.Label(self, textvariable=self.status, wraplength=740).pack(anchor="w", pady=(6, 0))
+
+    def preference_code(self):
+        """返回当前所选饮食偏好的公共编号。"""
+        return PREFERENCES[self.preference.get()]
+
+    def _draft_snapshot(self):
+        return (self.meal_type.get(), self.note.get(),
+                tuple((item["food_id"], item["grams"]) for item in self.draft))
+
+    def _has_pending_changes(self):
+        draft = self._draft_snapshot()
+        if self.editing is not None:
+            return draft != self._baseline
+        return draft[1:] != self._baseline[1:] or self.active_targets is not None
+
+    def _confirm_discard(self, *, parent=None):
+        if not self._has_pending_changes():
+            return True
+        return messagebox.askyesno("切换用餐记录", "这餐有尚未保存的编辑。要放弃编辑并切换吗？",
+                                   parent=parent if parent is not None else self)
+
+    def _move_to_day(self, day):
+        if day == self._editor_day:
+            self.date.set(day)
+            return True
+        if not self._confirm_discard():
+            self.date.set(self._editor_day)
+            return False
+        self._editor_day = day
+        self.date.set(day)
+        self.on_new()
+        if self.meal_type.get() != "加餐":
+            self.on_recommend()
+        return True
+
+    def _sync_profile(self):
+        profile = self.state.get("profile") or {}
+        preference = profile.get("diet_preference", "omnivore")
+        if preference != self._profile_preference:
+            use_profile_preference = self.preference_code() == self._profile_preference
+            self._profile_preference = preference
+            if use_profile_preference:
+                self.preference.set(PREFERENCE_NAMES.get(preference, "杂食"))
+                if self.date.get() == self._editor_day and self.template_key and not self._has_pending_changes():
+                    self.on_recommend()
+
+        for key, old_value in self._profile_body.items():
+            value = profile.get(key)
+            if value != old_value:
+                if value is None:
+                    self.planner_person.pop(key, None)
+                else:
+                    self.planner_person[key] = value
+                self._profile_body[key] = value
+
+    def _refresh_day_note(self):
+        value = self.date.get()
+        try:
+            day = _iso_day(value)
+        except ValueError as error:
+            self.context.set(str(error))
+            self.calendar_button.state(["disabled"])
+            return
+        self.calendar_button.state(["!disabled"])
+        checkin = next((entry for entry in self.state.get("checkins", []) if entry["date"] == value), None)
+        if checkin is not None:
+            self.context.set(f"已打卡 · 实际训练 {checkin['duration_min']} 分钟")
+            return
+        plan = self.state.get("plan") or {}
+        items = [item for item in plan.get("items", []) if item["date"] == value]
+        active = [item for item in items if item["status"] in {"planned", "rescheduled", "done"}]
+        if active:
+            minutes = sum(item["duration_min"] for item in active)
+            label = "训练已完成" if all(item["status"] == "done" for item in active) else "训练日"
+            self.context.set(f"{label} · 预计 {minutes} 分钟")
+        elif any(item["status"] == "pending" for item in items):
+            self.context.set("训练待安排")
+        elif self._plan_start_for_day(day):
+            self.context.set("休息日")
+        else:
+            self.context.set("当日暂无训练计划")
+
+    def _plan_start_for_day(self, day):
+        start = (self.state.get("plan") or {}).get("start_date")
+        try:
+            return start if 0 <= (day - _iso_day(start)).days < 7 else None
+        except ValueError:
+            return None
+
+    def refresh_context(self, *, day=None) -> bool:
+        """同步档案与训练状态。显式切换日期时保护未保存的编辑。"""
+        if day is not None:
+            try:
+                _iso_day(day)
+            except ValueError as error:
+                self.status.set(str(error))
+                return False
+            if not self._move_to_day(day):
+                return False
+            self.tabs.select(0)
+        self._sync_profile()
+        self._refresh_day_note()
+        return True
+
+    def set_calendar_action(self, callback):
+        """启用查看训练入口，回调接收本餐日期。"""
+        self._calendar_action = callback
+        if callback is None:
+            self.calendar_button.pack_forget()
+        else:
+            self.calendar_button.pack(side="right")
+
+    def on_calendar(self):
+        """通过主窗口定位当前日期的周历。"""
+        try:
+            day = _iso_day(self.date.get()).isoformat()
+        except ValueError as error:
+            self.status.set(str(error))
+            return False
+        if self._calendar_action is None:
+            return False
+        result = self._calendar_action(day)
+        if result is False:
+            self.status.set("这个日期不在当前训练周内。")
+        return result
+
+    def on_condition(self, event=None):
+        """只有正在浏览原始建议时才自动刷新，手动编辑的草稿由用户保存。"""
+        try:
+            day = _iso_day(self.date.get()).isoformat()
+        except ValueError:
+            self._refresh_day_note()
+            return
+        if day != self._editor_day:
+            self.refresh_context(day=day)
+            return
+        self._refresh_day_note()
+        current = (self.date.get(), self.meal_type.get(), self.preference.get())
+        if self.template_key and self.template_key != current and self.note.get() == self.template_note:
+            if self.active_targets and self._settings_ready():
+                try:
+                    self.generate_plan(self._settings(), variant=0)
+                except ValueError as error:
+                    self.status.set(str(error))
+            elif self.meal_type.get() == "加餐":
+                self.on_new()
+            else:
+                self.on_recommend()
+        elif self.active_targets and self.plan_key != current:
+            self.active_targets = None
+            self.plan_key = None
+            if self.note.get() == self.template_note:
+                self.note.set("")
+            self._refresh_draft()
+            self.status.set("已保留手动编辑的食材。点击一键配餐可按新条件重新搭配。")
+
+    def _settings(self):
+        meal = MEALS[self.meal_type.get()]
+        settings = self.planner_settings.get(meal, {"mode": "manual" if meal == "snack" else "auto"})
+        return dict(settings, person=self.planner_person)
+
+    def _settings_ready(self):
+        settings = self._settings()
+        try:
+            self.resolve_targets(settings)
+        except ValueError:
+            return False
+        return True
+
+    def resolve_targets(self, settings):
+        return meal_planner.meal_targets(MEALS[self.meal_type.get()], self.preference_code(),
+                   demographics=settings["person"] if settings["mode"] == "auto" else None,
+                   carb=settings.get("carb"), protein=settings.get("protein"))
+
+    def on_targets(self):
+        return TargetDialog(self, self._settings())
+
+    def on_plan(self):
+        if not self._settings_ready():
+            return self.on_targets()
+        key = (self.date.get(), self.meal_type.get(), self.preference.get())
+        try:
+            self.generate_plan(self._settings(), variant=self.variant + 1 if key == self.plan_key else 0)
+        except ValueError as error:
+            self.status.set(str(error))
+
+    def generate_plan(self, settings, variant):
+        targets = self.resolve_targets(settings)
+        meal = MEALS[self.meal_type.get()]
+        chosen, within = meal_planner.plan_meal(self.foods, self.date.get(), meal,
+                                                self.preference_code(), targets, variant)
+        if settings["mode"] == "auto":
+            self.planner_person = settings["person"].copy()
+        self.planner_settings[meal] = {k: settings.get(k, "") for k in ("mode", "carb", "protein")}
+        self._use_suggestion(chosen, targets)
+        self.plan_key, self.variant = self.template_key, variant
+        message = "已生成本餐。" if within else "常见份量内未能同时满足所设目标，已列出近似搭配。"
+        self.status.set(message + " 双击食材可调整，再点一键配餐可重选搭配。")
 
     def _refresh_draft(self, select=None):
         self.items.delete(*self.items.get_children())
         for item in self.draft:
             fid = item["food_id"]
-            self.items.insert("", "end", iid=fid, values=(self.by_id[fid]["name"], item["grams"]))
-        if select is not None:
-            self.items.selection_set(select)
-        self.on_select()
+            kcal = diet.estimate_nutrition([item], self.record_foods)["calories"]
+            self.items.insert("", "end", iid=fid, values=(self.by_id[fid]["name"], item["grams"], f"{kcal:.1f}"))
+        if self.draft:
+            self.items.selection_set(select or self.draft[0]["food_id"])
+            self.edit_button.state(["!disabled"])
+        else:
+            self.edit_button.state(["disabled"])
         values = diet.estimate_nutrition(self.draft, self.record_foods)
-        self.total.set("估算合计   {calories:.1f} 千卡     蛋白质 {protein:.1f} 克     "
-                       "碳水 {carb:.1f} 克     脂肪 {fat:.1f} 克".format(**values))
+        summary = ("估算合计   {calories:.1f} 千卡     蛋白质 {protein:.1f} 克     "
+                   "碳水 {carb:.1f} 克     脂肪 {fat:.1f} 克".format(**values))
+        if self.active_targets:
+            comparisons = []
+            for key, label in (("carb", "碳水"), ("protein", "蛋白质")):
+                if key in self.active_targets["grams"]:
+                    target = self.active_targets["grams"][key]
+                    comparisons.append(f"{label} {target:g} 克（差 {values[key] - target:+.1f} 克）")
+            if "meal_kcal" in self.active_targets:
+                comparisons.append(f"能量 {self.active_targets['meal_kcal']} 千卡")
+            summary += "\n本餐目标   " + "    ".join(comparisons)
+        self.total.set(summary)
 
     def _refresh_history(self):
         self.history.delete(*self.history.get_children())
@@ -204,8 +457,11 @@ class DietPage(ttk.Frame):
     def on_new(self):
         """清空编辑区，开始一条实际饮食记录。"""
         self.editing = None
+        self.template_key = None
+        self.plan_key = self.active_targets = None
         self.draft = []
         self.note.set("")
+        self._baseline = self._draft_snapshot()
         self.status.set("正在新建记录。可添加实际吃过的食物，或载入食堂搭配。")
         self._refresh_draft()
 
@@ -222,18 +478,24 @@ class DietPage(ttk.Frame):
             return
         self._use_suggestion(chosen)
 
-    def _use_suggestion(self, chosen):
+    def _use_suggestion(self, chosen, targets=None):
         self.editing = None
+        self.plan_key = None
+        self.active_targets = targets
         self.draft = chosen["foods"]
+        self.template_key = (self.date.get(), self.meal_type.get(), self.preference.get())
+        self.template_note = chosen["note"]
         self.note.set(chosen["note"])
-        self.status.set("已载入建议。请按实际用餐修改食物和可食部克数，然后保存。")
+        self._baseline = self._draft_snapshot()
+        self.status.set("选中食材可改份量或替换，确认后保存本餐。")
         self._refresh_draft()
 
     def on_week(self):
         """预览所选日期所在周的食堂搭配及已知训练日。"""
         try:
+            day = _iso_day(self.date.get())
             meals = diet.recommend_week({"diet_preference": PREFERENCES[self.preference.get()]},
-                                        self.foods, self.date.get())
+                                        self.foods, day.isoformat(), start_date=self._plan_start_for_day(day))
         except ValueError as error:
             self.status.set(str(error))
             return
@@ -243,85 +505,53 @@ class DietPage(ttk.Frame):
         dates.update(c["date"] for c in self.state.get("checkins", []) if c.get("duration_min", 0) > 0)
         return WeekMenu(self, meals, self.date.get(), dates)
 
-    def on_select(self, event=None):
-        """按当前偏好列出选中食材的同类替换项。"""
-        selection = self.items.selection()
-        names = []
-        if selection:
-            fid = selection[0]
-            self.grams.set(str(next(item["grams"] for item in self.draft if item["food_id"] == fid)))
-            options = diet.list_substitutes({"diet_preference": PREFERENCES[self.preference.get()]},
-                                             {"foods": self.draft}, fid, self.record_foods)
-            names = [f["name"] for f in options if f["id"] in self.offered_ids]
-        self.replacement.configure(values=names)
-        self.replacement.set(names[0] if names else "")
-
-    def on_replace(self):
-        """按原份量替换选中食材，再次估算营养。"""
-        selected = self.items.selection()
-        new_id = self.by_name.get(self.replacement.get())
-        if not selected or not new_id:
-            self.status.set("请在表格中选择有同类替换项的食材。")
-            return
-        updated = diet.substitute_food({"foods": self.draft}, selected[0], new_id, self.record_foods)
-        self.draft = updated["foods"]
-        self._refresh_draft(new_id)
-        self.status.set("已按原克数替换食材，并更新了营养合计。")
-
-    def _set_grams(self, fid, add):
-        try:
-            grams = int(self.grams.get())
-            if grams <= 0:
-                raise ValueError
-        except ValueError:
-            self.status.set("食物克数必须是正整数。")
-            return
-        updated = [item.copy() for item in self.draft]
-        for item in updated:
-            if item["food_id"] == fid:
-                item["grams"] = item["grams"] + grams if add else grams
-                break
-        else:
-            updated.append({"food_id": fid, "grams": grams})
-        try:
-            diet.estimate_nutrition(updated, self.record_foods)
-        except ValueError as error:
-            self.status.set(str(error))
-            return
-        self.draft = updated
-        self._refresh_draft(fid)
-
-    def on_portion(self):
-        """按输入的克数更正表中选中食物的份量。"""
+    def on_ingredient(self, event=None):
+        """打开选中食材的份量与替换窗口。"""
         selected = self.items.selection()
         if selected:
-            self._set_grams(selected[0], False)
-        else:
-            self.status.set("请先在表格中选择要更新的食物。")
+            return IngredientEditor(self, selected[0])
 
     def on_add(self):
-        """按实际摄入添加所选食物。"""
-        fid = self.by_name.get(self.extra.get())
-        if fid:
-            self._set_grams(fid, True)
-        else:
-            self.status.set("请先在添加栏中选择食物。")
+        """打开食材选择窗口。"""
+        return IngredientEditor(self)
 
-    def on_remove(self):
-        """从当前草稿中移除选中食物。"""
-        selected = self.items.selection()
-        if selected:
-            self.draft = [item for item in self.draft if item["food_id"] != selected[0]]
-            self._refresh_draft()
+    def apply_ingredient(self, old_id, portion):
+        """验证新草稿后一次更新，手动录入的实际克数优先。"""
+        draft = []
+        replaced = False
+        for item in self.draft:
+            if item["food_id"] == old_id:
+                if portion:
+                    draft.append(portion.copy())
+                replaced = True
+            else:
+                draft.append(item.copy())
+        if portion and not replaced:
+            existing = next((f for f in draft if f["food_id"] == portion["food_id"]), None)
+            if existing:
+                existing["grams"] += portion["grams"]
+            else:
+                draft.append(portion.copy())
+        diet.estimate_nutrition(draft, self.record_foods)
+        self.draft = draft
+        self.template_key = None
+        self._refresh_draft(portion["food_id"] if portion else None)
+        self.status.set("本餐草稿已更新，保存后可在历史记录中查看。")
 
     def on_edit(self, event=None):
         """把选中的已保存记录复制到编辑区。"""
         selected = self.history.selection()
         if not selected:
             return
+        if not self._confirm_discard():
+            return
+        self.tabs.select(0)
+        self.template_key = None
+        self.plan_key = self.active_targets = None
         self.editing = int(selected[0])
         record = self.state["diet_records"][self.editing]
         self.date.set(record["date"])
+        self._editor_day = record["date"]
         self.meal_type.set(next(name for name, code in MEALS.items() if code == record["meal_type"]))
         # 旧记录可能把同一种食物分多次记入，编辑时按同一食物汇总克数。
         portions = {}
@@ -330,11 +560,16 @@ class DietPage(ttk.Frame):
             portions[fid] = portions.get(fid, 0) + item["grams"]
         self.draft = [{"food_id": fid, "grams": grams} for fid, grams in portions.items()]
         self.note.set(record.get("note", ""))
+        self._baseline = self._draft_snapshot()
         self.status.set("正在编辑所选记录，保存后会更新原记录。")
         self._refresh_draft()
+        self.refresh_context()
 
     def on_save(self):
         """校验一条实际记录，整份状态写盘成功后再更新界面。"""
+        if self.date.get() != self._editor_day:
+            self.on_condition()
+            return
         try:
             record = diet.make_diet_record(self.date.get(), MEALS[self.meal_type.get()],
                                            self.draft, self.note.get(), self.record_foods)
@@ -353,9 +588,11 @@ class DietPage(ttk.Frame):
             return
         self.state.update(updated)
         self.editing = idx
+        self.template_key = None
+        self._baseline = self._draft_snapshot()
         self._refresh_history()
         self.history.selection_set(str(idx))
-        self.status.set("已保存，可关闭窗口再打开，双击下方记录查看食材和克数。")
+        self.status.set("已保存。打开“历史记录”可查看这餐的食材和克数。")
 
 
 def build(parent, app_state, *, persist=storage.save_state):
@@ -370,7 +607,8 @@ def open_demo(db_path=DEMO_DB):
         state = sample_state()
     root = tk.Tk()
     root.title("FitWeek · 饮食与存储验收")
-    root.geometry("830x650")
+    root.geometry("810x470")
+    root.minsize(700, 435)
     profile = state["profile"] or {}
     items = (state["plan"] or {}).get("items", [])
     checks = state["checkins"]

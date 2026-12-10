@@ -4,7 +4,19 @@
   {"id": "E003", "name": "平板支撑", "body_part": "核心", "equipment": "bodyweight", "difficulty": "beginner", "duration_min": 5, "description": "注意收紧核心，不要塌腰"},
   {"id": "E004", "name": "哑铃划船", "body_part": "背部", "equipment": "dumbbell", "difficulty": "intermediate", "duration_min": 12, "description": "需要哑铃，练背阔肌"},
   {"id": "E005", "name": "哑铃推举", "body_part": "肩部", "equipment": "dumbbell", "difficulty": "intermediate", "duration_min": 10, "description": "需要哑铃，注意肩部稳定"},
-  {"id": "E006", "name": "坐姿器械划船", "body_part": "背部", "equipment": "gym", "difficulty": "intermediate", "duration_min": 15, "description": "健身房器械动作"},
+  {"id": "E006", "name": "坐姿划船（绳索）", "body_part": "背部", "equipment": "gym", "difficulty": "beginner", "duration_min": 15, "description": "坐稳后将把手拉向下胸或腹部，手肘贴近躯干，慢慢还原。主要训练背部。"},
   {"id": "E007", "name": "跑步机慢跑", "body_part": "有氧", "equipment": "gym", "difficulty": "beginner", "duration_min": 20, "description": "健身房有氧，可按心率调整"},
-  {"id": "E008", "name": "开合跳", "body_part": "有氧", "equipment": "bodyweight", "difficulty": "beginner", "duration_min": 6, "description": "宿舍可做，热身或短时有氧"}
+  {"id": "E008", "name": "开合跳", "body_part": "有氧", "equipment": "bodyweight", "difficulty": "beginner", "duration_min": 6, "description": "宿舍可做，热身或短时有氧"},
+  {"id": "E009", "name": "高位下拉", "body_part": "背部", "equipment": "gym", "difficulty": "beginner", "duration_min": 12, "description": "调好压腿垫，拉杆向胸前下拉，再缓慢回到起始位置。主要训练背阔肌。"},
+  {"id": "E010", "name": "腿举机蹬腿", "body_part": "腿部", "equipment": "gym", "difficulty": "beginner", "duration_min": 14, "description": "背部贴靠垫，脚掌踩稳踏板，伸腿后缓慢回收。主要训练大腿和臀部。"},
+  {"id": "E011", "name": "坐姿推胸", "body_part": "胸部", "equipment": "gym", "difficulty": "beginner", "duration_min": 12, "description": "调整座椅让把手与胸部大致齐平，向前推起再慢慢回收。"},
+  {"id": "E012", "name": "胸托器械划船", "body_part": "背部", "equipment": "gym", "difficulty": "beginner", "duration_min": 10, "description": "胸部贴靠垫，把手拉向躯干，回程保持控制。"},
+  {"id": "E013", "name": "反向飞鸟（蝴蝶机）", "body_part": "肩部", "equipment": "gym", "difficulty": "beginner", "duration_min": 8, "description": "面向靠垫坐稳，手肘微弯，将把手向两侧打开。主要训练三角肌后束。"},
+  {"id": "E014", "name": "坐姿腿弯举", "body_part": "腿部", "equipment": "gym", "difficulty": "beginner", "duration_min": 10, "description": "调整腿垫后屈膝，将滚垫拉回，缓慢伸腿还原。主要训练大腿后侧。"},
+  {"id": "E015", "name": "器械肩推", "body_part": "肩部", "equipment": "gym", "difficulty": "beginner", "duration_min": 10, "description": "背部靠住座椅，向上推把手，再控制下降。"},
+  {"id": "E016", "name": "绳索三头下压", "body_part": "手臂", "equipment": "gym", "difficulty": "beginner", "duration_min": 8, "description": "上臂贴近身体，伸肘向下压绳索，再缓慢屈肘。主要训练肱三头肌。"},
+  {"id": "E017", "name": "椭圆机有氧", "body_part": "有氧", "equipment": "gym", "difficulty": "beginner", "duration_min": 16, "description": "双脚踩稳踏板，采用能够持续维持的节奏。"},
+  {"id": "E018", "name": "腿屈伸", "body_part": "腿部", "equipment": "gym", "difficulty": "beginner", "duration_min": 10, "description": "调整座椅和滚垫，伸膝抬起滚垫，再慢慢还原。主要训练大腿前侧。"},
+  {"id": "E019", "name": "蝴蝶机夹胸", "body_part": "胸部", "equipment": "gym", "difficulty": "beginner", "duration_min": 10, "description": "调好座椅，手肘微弯，将两侧把手向胸前合拢。"},
+  {"id": "E020", "name": "绳索面拉", "body_part": "肩部", "equipment": "gym", "difficulty": "intermediate", "duration_min": 10, "description": "滑轮调到脸部附近的高度，控制绳索向面部方向拉近，再慢慢还原。"}
 ]

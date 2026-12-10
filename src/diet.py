@@ -141,15 +141,15 @@ def recommend_meals(profile: dict, foods: list[dict], date: str) -> list[dict]:
     return meals
 
 
-def recommend_week(profile: dict, foods: list[dict], date: str) -> list[dict]:
-    """返回 date 所在周从周一到周日的 21 份搭配草稿；日期或食物无效时抛 ValueError。"""
+def recommend_week(profile: dict, foods: list[dict], date: str, *, start_date: str | None = None) -> list[dict]:
+    """返回七天的 21 份搭配草稿，可按训练周起始日对齐。"""
     selected = _day(date)
-    monday = selected - timedelta(days=selected.weekday())
-    if (calendar_date.max - monday).days < 6:
+    start = _day(start_date) if start_date is not None else selected - timedelta(days=selected.weekday())
+    if (calendar_date.max - start).days < 6:
         raise ValueError("日期 date 所在的周超出可表示的范围")
     meals = []
     for offset in range(7):
-        day = (monday + timedelta(days=offset)).isoformat()
+        day = (start + timedelta(days=offset)).isoformat()
         meals.extend(dict(meal, date=day) for meal in recommend_meals(profile, foods, day))
     return meals
 
@@ -163,17 +163,59 @@ def _meal_ids(meal, old_id, index):
     return ids
 
 
-def list_substitutes(profile: dict, meal: dict, old_id: str, foods: list[dict]) -> list[dict]:
-    """列出同类且符合偏好的未选食物。主食区分干重，少碳水选项等重替换后碳水不增加。字段无效抛 ValueError。"""
+def _substitute_options(profile, meal, old_id, foods):
     index = _food_index(foods)
     existing = _meal_ids(meal, old_id, index)
     preference = _preference(profile)
     old = index[old_id]
-    return [deepcopy(food) for food in sorted(foods, key=lambda item: item["id"])
-            if food["category"] == old["category"] and food["id"] not in existing
-            and (old["category"] != "主食" or ("dry" in food["tags"]) == ("dry" in old["tags"]))
-            and _matches_preference(food, preference)
-            and (preference != "low_carb" or food["carb"] <= old["carb"])]
+    options = [food for food in sorted(foods, key=lambda item: item["id"])
+               if food["category"] == old["category"] and food["id"] not in existing
+               and (old["category"] != "主食" or ("dry" in food["tags"]) == ("dry" in old["tags"]))
+               and _matches_preference(food, preference)]
+    return old, options, preference
+
+
+def list_substitutes(profile: dict, meal: dict, old_id: str, foods: list[dict]) -> list[dict]:
+    """列出同类且符合偏好的未选食物。主食区分干重，少碳水选项等重替换后碳水不增加。字段无效抛 ValueError。"""
+    old, options, preference = _substitute_options(profile, meal, old_id, foods)
+    return [deepcopy(food) for food in options
+            if preference != "low_carb" or food["carb"] <= old["carb"]]
+
+
+def exchange_grams(grams: int, old_food: dict, new_food: dict) -> int:
+    """根据每百克能量换算近似等能量的可食整数克数，最少 1 克。"""
+    if type(grams) is not int or grams <= 0:
+        raise ValueError("原食物份量 grams 必须是正整数")
+    densities = []
+    for food in (old_food, new_food):
+        value = food.get("calories_per_100g") if isinstance(food, dict) else None
+        if type(value) not in (int, float) or not 0 < value < float("inf"):
+            raise ValueError("等能量换算要求两种食物的每百克能量为正数")
+        densities.append(Decimal(str(value)))
+    try:
+        equivalent = Decimal(grams) * densities[0] / densities[1]
+        return max(1, int(equivalent.to_integral_value(rounding=ROUND_HALF_UP)))
+    except (DecimalException, OverflowError) as exc:
+        raise ValueError("份量 grams 超出可换算范围") from exc
+
+
+def list_energy_substitutes(profile: dict, meal: dict, old_id: str, foods: list[dict]) -> list[dict]:
+    """列出可等能量换算的同类食物。减少主食时按换算后的份量比较碳水总克数。"""
+    old, options, preference = _substitute_options(profile, meal, old_id, foods)
+    if not old["calories_per_100g"]:
+        return []
+    grams = sum(item["grams"] for item in meal["foods"] if item["food_id"] == old_id)
+    original_carb = grams * Decimal(str(old["carb"]))
+    choices = []
+    for food in options:
+        if not food["calories_per_100g"]:
+            continue
+        if preference == "low_carb":
+            portion = exchange_grams(grams, old, food)
+            if portion * Decimal(str(food["carb"])) > original_carb:
+                continue
+        choices.append(deepcopy(food))
+    return choices
 
 
 def substitute_food(meal: dict, old_id: str, new_id: str, foods: list[dict]) -> dict:
