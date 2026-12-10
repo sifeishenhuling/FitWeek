@@ -3,6 +3,8 @@ __pycache__/
 *.egg-info/
 .venv/
 venv/
+build/
+dist/
 
 # 运行产物：数据库与用户数据
 src/data/fitweek.db
