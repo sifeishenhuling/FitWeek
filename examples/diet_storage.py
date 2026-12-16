@@ -328,6 +328,28 @@ class DietPage(ttk.Frame):
         except ValueError:
             return None
 
+    def reset_view(self):
+        """外部整体重置后清空草稿、历史显示与编辑状态，回到初始配餐建议。"""
+        self.editing = None
+        self.template_key = None
+        self.plan_key = self.active_targets = None
+        self.planner_settings = {}
+        self.variant = 0
+        self.draft = []
+        self.note.set("")
+        profile = self.state.get("profile") or {}
+        today = profile.get("start_date") or datetime.now().date().isoformat()
+        self.date.set(today)
+        self._editor_day = today
+        self._profile_preference = profile.get("diet_preference", "omnivore")
+        self.preference.set(PREFERENCE_NAMES.get(self._profile_preference, "杂食"))
+        self._baseline = self._draft_snapshot()
+        self.tabs.select(0)
+        self.on_recommend()
+        self._refresh_history()
+        self.refresh_context()
+        self.status.set("已恢复到初始状态，可重新为一餐搭配食材。")
+
     def refresh_context(self, *, day=None) -> bool:
         """同步档案与训练状态。显式切换日期时保护未保存的编辑。"""
         if day is not None:
