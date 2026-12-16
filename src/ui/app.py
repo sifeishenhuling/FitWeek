@@ -20,6 +20,16 @@ SAMPLE_PROFILE = ROOT_DIR / "docs" / "演示样例" / "样例档案.json"
 EXERCISES = ROOT_DIR / "src" / "data" / "exercises.json"
 DEMO_DB = Path(storage.DB_PATH).with_name("ui_demo.db")
 
+
+def fresh_state(demo: bool = False) -> dict:
+    """构造全新初始状态：示例模式填好样例档案，普通模式为空档案。"""
+    state = AppState().to_dict()
+    if demo:
+        data = json.loads(SAMPLE_PROFILE.read_text(encoding="utf-8"))
+        state["profile"] = validate_profile(data)
+    return state
+
+
 def _configure_style(window):
     from .theme import configure
 
@@ -76,6 +86,7 @@ class FitWeekApp:
         self.window = window
         self.state = state
         self.db_path = db_path
+        self.demo = demo
         self.demo_window = None
         self.exercises = scheduler.load_exercises(str(EXERCISES))
         self.status = tk.StringVar(window, "先完善个人档案，再生成七天训练计划。")
@@ -95,14 +106,13 @@ class FitWeekApp:
             row=1, column=0, sticky="w", pady=(2, 0)
         )
         header.columnconfigure(0, weight=1)
+        header_actions = ttk.Frame(header, style="Shell.TFrame")
+        header_actions.grid(row=0, column=1, rowspan=2, sticky="e")
+        ttk.Button(header_actions, text="重置", command=self.on_reset).pack(side="right", padx=(8, 0))
         if demo:
-            ttk.Label(header, text="示例模式，独立保存", style="Notice.TLabel").grid(
-                row=0, column=1, rowspan=2, sticky="e"
-            )
+            ttk.Label(header_actions, text="示例模式，独立保存", style="Notice.TLabel").pack(side="right")
         else:
-            ttk.Button(header, text="体验示例", command=self.on_open_demo).grid(
-                row=0, column=1, rowspan=2, sticky="e"
-            )
+            ttk.Button(header_actions, text="体验示例", command=self.on_open_demo).pack(side="right")
 
         self.tabs = ttk.Notebook(shell)
         self.tabs.pack(fill="both", expand=True)
@@ -190,14 +200,46 @@ class FitWeekApp:
         else:
             self.demo_window = demo_window
 
+    def _has_history(self):
+        """是否已有计划、打卡或饮食记录等后续数据。"""
+        return bool(self.state["plan"] or self.state["checkins"] or self.state["diet_records"])
+
     def on_save_profile(self):
-        """校验并保存档案，保留现有周计划和打卡。"""
+        """保存档案；已有后续数据时询问是否按新档案重建计划和清空记录。"""
         try:
             profile = self.profile_page.read_profile()
-            self._save("个人档案已保存。", profile=profile)
-            self.profile_page.set_profile(profile)
         except ValueError as error:
             self._error(error)
+            return
+
+        if not self._has_history():
+            self._save("个人档案已保存。", profile=profile)
+            self.profile_page.set_profile(profile)
+            return
+
+        answer = messagebox.askyesnocancel(
+            "保存档案",
+            "检测到已有训练计划、打卡或饮食记录。\n\n"
+            "是否根据新的档案重新生成七天计划，并清空旧的打卡与饮食记录？\n\n"
+            "「是」一并更新（推荐：改档案后重新开始体验）\n"
+            "「否」只改档案，保留现有计划和记录\n"
+            "「取消」放弃本次修改",
+            parent=self.window,
+        )
+        if answer is None:
+            self.status.set("已取消，档案未改动。")
+            return
+        if answer:
+            # 联动重建：生成全新计划，不保留旧打卡项；清空后续记录。
+            generated = scheduler.generate_plan(profile, self.exercises, profile["start_date"])
+            self._save("档案已更新，七天计划已按新档案重建，旧的打卡与饮食记录已清空。",
+                       profile=profile, plan=generated, checkins=[], diet_records=[])
+            self.profile_page.set_profile(profile)
+            self.diet_page.reset_view()
+            self.tabs.select(self.calendar)
+            return
+        self._save("个人档案已保存，现有计划和记录保持不变。", profile=profile)
+        self.profile_page.set_profile(profile)
 
     def on_generate(self):
         """用档案生成周计划，并保留该周已完成的训练。"""
@@ -213,6 +255,29 @@ class FitWeekApp:
             self.tabs.select(self.calendar)
         except ValueError as error:
             self._error(error)
+
+    def on_reset(self):
+        """确认后清除全部进度，恢复到可反复体验的初始状态。
+
+        示例模式恢复为样例档案的初始状态，普通模式清空为空档案。
+        数据库、周历、饮食页和周报页同步刷新，解除打卡锁定以便重新演示。
+        """
+        confirmed = messagebox.askyesno(
+            "重置 FitWeek",
+            "确定要清除当前的训练计划、打卡和饮食记录，恢复到初始状态吗？\n\n"
+            + ("示例模式将恢复为样例档案的初始状态。\n\n" if self.demo else "个人档案也会被清空，需要重新填写。\n\n")
+            + "此操作不可撤销。",
+            parent=self.window,
+        )
+        if not confirmed:
+            self.status.set("已取消重置，当前进度保持不变。")
+            return
+        fresh = fresh_state(self.demo)
+        self._save("已重置到初始状态，可以重新填写档案并生成计划。",
+                   profile=fresh["profile"], plan=None, checkins=[], diet_records=[])
+        self.profile_page.set_profile(fresh["profile"] or {})
+        self.diet_page.reset_view()
+        self.tabs.select(self.profile_tab)
 
     def _day_items(self, day):
         return [item for item in self.state["plan"]["items"] if item["date"] == day]
